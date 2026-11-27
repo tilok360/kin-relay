@@ -20,8 +20,9 @@ const { Runner } = require("./lib/runtime");
 const { RelayLink } = require("./lib/relay-link");
 const I = require("./lib/installer");
 const IO = require("./public/chario.js");
+const J = require("./public/join.js");
 
-const VERSION = "1.3.1";
+const VERSION = "1.3.2";
 if (KD.Api && KD.Api.syncFromSettings) KD.Api.syncFromSettings(S.settings());
 // Games you add go to APPS_DIR: the games/ folder next to this file when run from the zip, or your data folder in the
 // Windows app (its program folder is replaced on every update). Games that come with the Windows app are read from
@@ -117,7 +118,7 @@ function envFor(slug) {
   const current = g.current;
   const addrs = {};
   if (s.relay && apps.get(slug).inbound.length) for (const [id, sec] of Object.entries(relaySecrets(slug))) addrs[id] = A.make(s.relay, boxOf(sec));
-  return { kins, current, addrs, player: s.name || "", secrets: secretsFor(slug) };
+  return { kins, current, addrs, player: s.name || "", secrets: secretsFor(slug), relay: s.relay || "" };
 }
 
 // ---------- runs ----------
@@ -153,13 +154,27 @@ function refreshLinks() {
 
 // ---------- a relay on this PC (optional) ----------
 let ownRelay = null;
-function startOwnRelay(port) {
+function startOwnRelay(port, code) {
   if (ownRelay) return;
-  ownRelay = spawn(process.execPath, [path.join(__dirname, "relay.js")], { env: Object.assign({}, process.env, { PORT: String(port), HOST: "0.0.0.0", RELAY_QUIET: "1" }, process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}), stdio: "ignore", windowsHide: true });
-  ownRelay.on("exit", () => { ownRelay = null; });
+  const env = Object.assign({}, process.env, { PORT: String(port), HOST: "0.0.0.0", RELAY_QUIET: "1", RELAY_CODE: code || "" }, process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {});
+  const child = spawn(process.execPath, [path.join(__dirname, "relay.js")], { env, stdio: "ignore", windowsHide: true });
+  ownRelay = child;
+  child.on("exit", () => { if (ownRelay === child) ownRelay = null; });
 }
 function stopOwnRelay() { if (ownRelay) { try { ownRelay.kill(); } catch {} ownRelay = null; } }
+function restartOwnRelay(port, code) { stopOwnRelay(); startOwnRelay(port, code); }
 const lan = () => require("./relay").lanAddresses();
+function shareRelayUrls(code, port) {
+  const ips = lan();
+  const hosts = ips.length ? ips : ["127.0.0.1"];
+  return hosts.map((ip) => J.withAccessCode(`http://${ip}:${port}/`, code || ""));
+}
+function applyCodeToSavedRelay(s, code) {
+  if (!s.relay) return s;
+  try { new URL(s.relay); } catch { return s; }
+  s.relay = J.withAccessCode(s.relay, code || "");
+  return s;
+}
 
 // ---------- asking a Kin ----------
 async function askKin(question, kinId, slug) {
@@ -198,10 +213,11 @@ function sendFile(res, file, extraHeaders) {
 // gives it the saved-Kin list helpers. The game's files on disk are never changed.
 let SHIM_JS = null;
 function shimJs() { if (SHIM_JS === null) { try { SHIM_JS = fs.readFileSync(path.join(PUBLIC, "screen-shim.js"), "utf8").replace(/<\/script/gi, "<\\/script"); } catch { SHIM_JS = ""; } } return SHIM_JS; }
-function sendScreenHtml(res, file) {
+function sendScreenHtml(res, file, slug) {
   fs.readFile(file, "utf8", (err, html) => {
     if (err) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("Not found"); }
-    const tag = "<script>" + shimJs() + "</script>";
+    const boot = "<script>window.__KR=" + JSON.stringify({ slug: String(slug || ""), joinHome: J.JOIN_HOME }) + "</script>";
+    const tag = boot + "<script>" + shimJs() + "</script>";
     html = /<head(?:\s[^>]*)?>/i.test(html) ? html.replace(/<head(?:\s[^>]*)?>/i, (m) => m + tag) : tag + html;
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
     res.end(html);
@@ -227,7 +243,7 @@ function publicState() {
   const appList = [...apps.values()].map((a) => ({ slug: a.slug, builtin: !!a.builtin, name: a.manifest.name || a.slug, purpose: a.manifest.purpose || "", art: a.art, screen: !!a.screen, screenFile: a.screen ? path.posix.basename(a.screen) : "", runs: !!(a.manifest.run && a.manifest.run.entry), tables: a.inbound.length > 0, report: a.report, added: a.added || null }));
   const rl = [...links.entries()].map(([k, l]) => ({ app: k.split(":")[0], state: l.state, why: l.why || "" }));
   return {
-    version: VERSION, apps: appList, lan: lan(), ownRelay: !!ownRelay,
+    version: VERSION, apps: appList, lan: lan(), ownRelay: !!ownRelay, ownRelayLocked: !!(ownRelay && S.ownRelayCode()), ownRelayCode: ownRelay ? (S.ownRelayCode() || "") : "", shareRelays: ownRelay ? shareRelayUrls(S.ownRelayCode(), s.ownRelayPort || 8787) : [],
     settings: { name: s.name, kins: s.kins.map((k) => ({ id: k.id, cid: k.cid, name: k.name, ai_id: k.ai_id, share_code: k.share_code, notes: k.notes, avatar: k.avatar, hasDetails: Object.keys(k.details || {}).length > 0 })), currentKin: s.currentKin || (s.kins[0] || {}).id || "", relay: s.relay, ownRelayPort: s.ownRelayPort, askStyle: s.askStyle, welcomeDone: !!s.welcomeDone, apiVersion: s.apiVersion === "v2" ? "v2" : "v1" },
     games: Object.fromEntries([...apps.keys()].map((slug) => { const g = S.gameKins(s, slug); return [slug, { kins: g.kins.map((k) => k.id), current: g.current, chosen: g.chosen }]; })),
     key: key ? { set: true, hint: "kn_…" + key.slice(-4), protection: S.keyProtection() } : { set: false, protection: S.keyProtection() === "encrypted" ? "locked" : "none" },
@@ -339,12 +355,35 @@ async function api(req, res, url) {
     }
     case "/api/own-relay": {
       const s = S.settings(), port = Math.max(1024, Math.min(65535, Number(b.port) || s.ownRelayPort || 8787));
-      const keep = Object.assign({}, s, { ownRelay: !!b.on, ownRelayPort: port });
-      if (b.on) { startOwnRelay(port); const ip = lan()[0] || "127.0.0.1"; if (!s.relay || s.ownRelay) keep.relay = `http://${ip}:${port}/`; }
-      else { stopOwnRelay(); if (s.ownRelay && /^http:\/\/[\d.]+:\d+\/?$/.test(s.relay)) keep.relay = ""; }
+      const keep = Object.assign({}, s, { ownRelayPort: port });
+      if (b.unlock) {
+        S.setOwnRelayCode("");
+        applyCodeToSavedRelay(keep, "");
+        if (ownRelay) restartOwnRelay(port, "");
+      } else if (b.lock) {
+        let code = b.generate || !b.code ? J.generateRelayCode() : J.cleanRelayCode(b.code);
+        if (!code) return json(res, 200, { ok: false, error: "Pick a code of 4 to 64 letters, numbers, dash, dot or underscore, or let Kin Relay make one." });
+        S.setOwnRelayCode(code);
+        applyCodeToSavedRelay(keep, code);
+        if (!ownRelay) { keep.ownRelay = true; startOwnRelay(port, code); }
+        else restartOwnRelay(port, code);
+        const ip = lan()[0] || "127.0.0.1";
+        if (!keep.relay || s.ownRelay) keep.relay = J.withAccessCode(`http://${ip}:${port}/`, code);
+      } else if (b.on === false) {
+        keep.ownRelay = false;
+        stopOwnRelay();
+        if (s.ownRelay && /^http:\/\/[\d.]+:\d+\/?$/.test(J.withAccessCode(s.relay, ""))) keep.relay = "";
+      } else if (b.on) {
+        keep.ownRelay = true;
+        const code = S.ownRelayCode();
+        startOwnRelay(port, code);
+        const ip = lan()[0] || "127.0.0.1";
+        if (!s.relay || s.ownRelay) keep.relay = J.withAccessCode(`http://${ip}:${port}/`, code);
+      }
       S.saveSettings(keep);
-      setTimeout(() => { refreshLinks(); }, b.on ? 600 : 0);
-      return setTimeout(() => json(res, 200, { ok: true, state: publicState() }), b.on ? 700 : 10);
+      const wait = (b.on || b.lock) ? 700 : 10;
+      setTimeout(() => { refreshLinks(); }, (b.on || b.lock) ? 600 : 0);
+      return setTimeout(() => json(res, 200, { ok: true, state: publicState() }), wait);
     }
     case "/api/files/read": {
       if (!app) return json(res, 404, {});
@@ -504,7 +543,7 @@ const server = http.createServer(async (req, res) => {
       const app = apps.get(am[1]); if (!app || !app.screen) { res.writeHead(404); return res.end(); }
       const base = path.join(app.dir, path.dirname(app.screen));
       const f = inside(base, am[2] || path.basename(app.screen));
-      if (f && /\.html?$/i.test(f)) return sendScreenHtml(res, f);
+      if (f && /\.html?$/i.test(f)) return sendScreenHtml(res, f, am[1]);
       return f ? sendFile(res, f) : (res.writeHead(404), res.end());
     }
     if (p === "/internal/ask" && req.method === "POST") return await api(req, res, url); // a game's run (needs its run token)
@@ -543,7 +582,7 @@ function start(opts = {}) {
           console.log("  Keep this window open while you play. Close it to stop.\n");
         }
         const s = S.settings();
-        if (s.ownRelay) startOwnRelay(s.ownRelayPort || 8787);
+        if (s.ownRelay) startOwnRelay(s.ownRelayPort || 8787, S.ownRelayCode());
         setTimeout(refreshLinks, s.ownRelay ? 600 : 0);
         for (const a of alwaysApps()) runner(a.slug).startAlways(); // apps that stay connected (Twitch chat...) run while Kin Relay is open
         schedTimer = setInterval(schedulerTick, 20000); schedTimer.unref && schedTimer.unref();

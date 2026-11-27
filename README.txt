@@ -59,7 +59,7 @@ TABLE CHAT
    owner's PC. If a Kin can't answer (no key, wrong key, offline) the chat says so. OOC is people only. Your name at
    tables comes from Settings, or from the persona in your Kindroid export when you import it.
 
-APPS THAT COME WITH KIN RELAY (1.3.1)
+APPS THAT COME WITH KIN RELAY (1.3.2)
    Works fully: Kin Hold'em, Kin Casino, Cards Against Kin-manatee, Kin Games (Table & Arcade, Board & Cards),
    Kin Battleship, Chess Clash, Kin Guesses Who, Kin Backup, Kin Workshop, Vignette Prompt Workshop and
    Vignette Prompt Partner.
@@ -141,11 +141,17 @@ IMPORT AND EXPORT KINS
    D) Port forwarding: forward TCP port 8787 on your router to this PC and give friends http://<your public IP>:8787/
       (only if you know how; it opens a port on your network).
 
-   Then: the host opens the game (Kin Casino or Kin Hold'em), chooses "Host a table", and copies the invite code.
-   Friends choose "Join", paste the code, and the host admits them. Each person may bring one Kin.
+   Then: the host opens the game (Kin Casino, Kin Hold'em, Kin-manatee or Rooms), chooses "Host a table" or
+   "Host a room", and shares the invite. The host screen shows a QR code and a short invite link as well as the
+   invite code. Friends can scan the QR (or open the link) to join with the room already filled in, or choose
+   "Join" and paste the code. The host admits them. Each person may bring one Kin.
    If a PC sleeps or a connection drops, the relay keeps that player's messages for 15 minutes, so they can rejoin.
-   Optional: to keep strangers off a public relay, start it with an access code (RELAY_CODE, see relay.js). The
-   relay address then ends in ?k=<code>, and only people you give it to can use it.
+   Optional: to keep strangers off a public relay, tick "Run a relay on this PC", then "Lock my relay with a code".
+   Kin Relay makes a code or you type one. The share address then ends in ?k=<code>. Guests who open a locked
+   relay without the code are asked for it; a wrong code is refused with a plain message. When you share a QR or
+   invite link from a host screen, you can choose whether that link also includes the lock code. A Cloudflare
+   or "relay only" copy can still be locked with the RELAY_CODE environment variable or `npx wrangler secret put
+   RELAY_CODE` (see relay.js and cloudflare\README.md).
 
    "Start Relay Only.bat" (portable zip) runs just the relay, with no games, for a PC that only hosts. The tunnel
    and "relay only" scripts come with the portable zip.
@@ -157,6 +163,7 @@ FREE HOSTING (OPTION C)
 
 TROUBLESHOOTING
    - "Relay problem": check the relay address (https:// or http:// included) and that the relay window is open.
+   - "This relay is locked" / "That access code is wrong": ask the host for the current lock code and save it in Settings (or use an invite link that includes it).
    - "Kindroid did not accept the API key": paste it again; regenerating it in Kindroid makes the old one stop working.
    - "403": Kindroid's API needs an active subscription or trial.
    - Kin answers slowly: Kindroid's limit is 10 requests per 30 seconds; Kin Relay waits instead of failing.

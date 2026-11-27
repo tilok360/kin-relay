@@ -137,7 +137,7 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
     }
     const lit = (o) => JSON.stringify(o).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
     const data = doc.createElement("script");
-    data.textContent = `window.__KR_F=${lit(T)};window.__KR_B=${lit(Bn)};window.__KR_DIR=${JSON.stringify(dir === "." ? "" : dir)};`;
+    data.textContent = `window.__KR=${JSON.stringify({ slug, joinHome: "https://tilok360.github.io/kin-relay/" })};window.__KR_F=${lit(T)};window.__KR_B=${lit(Bn)};window.__KR_DIR=${JSON.stringify(dir === "." ? "" : dir)};`;
     const poly = doc.createElement("script");
     poly.textContent = POLY;
     const shim = doc.createElement("script"); shim.textContent = (await shimText()).replace(/<\/script/gi, "<\\/script");
@@ -184,7 +184,7 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
   async function envFor(slug) {
     const g = S.gameKins(cfg, slug), addrs = {};
     if (cfg.relay && apps.get(slug).inbound.length) for (const [id, sec] of Object.entries(await relaySecrets(slug))) addrs[id] = A.make(cfg.relay, boxOf(sec));
-    return { kins: g.kins.map((k) => ({ id: k.id, name: k.name, profile: S.kinProfile(k) })), current: g.current, addrs, player: cfg.name || "" };
+    return { kins: g.kins.map((k) => ({ id: k.id, name: k.name, profile: S.kinProfile(k) })), current: g.current, addrs, player: cfg.name || "", relay: cfg.relay || "" };
   }
   class WebRunner {
     constructor(app) { this.app = app; this.chain = Promise.resolve(); this.bgQueued = false; this.wakeTimer = null; this.active = null; }
@@ -198,7 +198,7 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
       if (parts[0] !== "node") return { ok: false, summary: `Kin Relay can run "node ..." entries only (this app says "${manifest.run.entry}").` };
       const [files, dataFiles, tells, e] = await Promise.all([appFiles(this.app), filesAll(slug), kvGet("tells:" + slug), envFor(slug)]);
       const job = { t: "job", slug, entry: parts[1] || "main.js", appFiles: files, dataFiles, tells: tells == null ? null : tells, trigger: trig,
-        env: { KGR_KINS: JSON.stringify(e.kins), KGR_ADDRS: JSON.stringify(e.addrs), KGR_CURRENT_KIN: e.current || "", KGR_PLAYER: e.player || "", KGR_SLUG: slug }, timeoutMs: Math.min(ms(manifest.run.timeout), 150000) };
+        env: { KGR_KINS: JSON.stringify(e.kins), KGR_ADDRS: JSON.stringify(e.addrs), KGR_CURRENT_KIN: e.current || "", KGR_PLAYER: e.player || "", KGR_SLUG: slug, KGR_RELAY: e.relay || "" }, timeoutMs: Math.min(ms(manifest.run.timeout), 150000) };
       return new Promise((resolve) => {
         let writes = Promise.resolve(), finished = false;
         const w = new Worker("worker.js"); this.active = w;

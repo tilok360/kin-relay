@@ -26,6 +26,9 @@
 const http = require("http");
 const crypto = require("crypto");
 const os = require("os");
+const path = require("path");
+let J = null;
+try { J = require(path.join(__dirname, "public", "join.js")); } catch {}
 
 const VERSION = "1.0.0";
 const PORT = Number(process.env.PORT) || 8787;
@@ -91,7 +94,8 @@ const server = http.createServer((req, res) => {
   if (req.method === "OPTIONS") { res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "POST, GET", "access-control-allow-headers": "content-type" }); return res.end(); }
   if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, relay: "kin-relay", v: VERSION, protocol: 1, boxes: boxes.size, listening: [...boxes.values()].filter((b) => b.sock).length, delivered, code: !!CODE });
   if (req.method === "GET" && url.pathname === "/") return send(res, 200, page(), "text/html; charset=utf-8");
-  if (!codeOk(url)) return send(res, 403, { ok: false, error: "This relay needs its access code in the address (?k=...)." });
+  if (req.method === "GET" && url.pathname === "/i") return send(res, 200, invitePage(url), "text/html; charset=utf-8");
+  if (!codeOk(url)) return send(res, 403, { ok: false, error: "This relay is locked. Add the access code the host gave you to the address (?k=...), or enter it when Kin Relay asks." });
   const m = /^\/d\/([0-9a-f]{32})$/.exec(url.pathname);
   if (req.method === "POST" && m) return deliver(req, res, m[1]);
   send(res, 404, { ok: false, error: "not found" });
@@ -123,7 +127,52 @@ main{max-width:520px;padding:28px;border-radius:18px;background:linear-gradient(
 h1{margin:0 0 6px;font-size:26px}b{color:#ffd36b}small{color:#b9a9d9}</style>
 <main><h1>Kin Relay is running</h1><p>Copies of games connected right now: <b>${n}</b>.</p>
 <p>Paste this page's address (from your browser's address bar${CODE ? ", including the ?k=… part" : ""}) into <b>Kin Relay → Settings → Relay</b>, and give the same address to the friends you play with.</p>
+${CODE ? "<p><b>This relay is locked.</b> Friends need the access code as well as the address (or an invite link you share).</p>" : ""}
 <small>The relay only passes table messages between game copies. It never sees anyone's Kindroid key and uses no Kindroid credits. Version ${VERSION}.</small></main>`;
+}
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function invitePage(url) {
+  const token = url.searchParams.get("j") || url.searchParams.get("join") || "";
+  const parsed = J && token ? J.parsePayload(token) : null;
+  const css = `body{font:16px/1.5 system-ui,sans-serif;background:#120d1f;color:#f3ecff;display:grid;place-items:center;min-height:100vh;margin:0}
+main{max-width:560px;padding:28px;border-radius:18px;background:linear-gradient(160deg,#2a1d48,#17112a);box-shadow:0 20px 60px #0008}
+h1{margin:0 0 8px;font-size:26px}p{color:#d9ceef}b{color:#ffd36b}small{color:#b9a9d9}
+.row{display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap}
+button,a.btn{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 16px;text-decoration:none;display:inline-block}
+button:focus-visible,a.btn:focus-visible{outline:3px solid #ffd36b;outline-offset:2px}
+.primary{background:linear-gradient(180deg,#ffd36b,#e9a93a);color:#2a1600;font-weight:700}
+.ghost{background:transparent;border:1px solid #ffffff33;color:#f3ecff}
+input{flex:1;min-width:0;font:inherit;color:inherit;background:#0b0716;border:1px solid #ffffff24;border-radius:10px;padding:9px 12px}
+.note{margin-top:16px}`;
+  if (!parsed) {
+    return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kin Relay invite</title>
+<style>${css}</style><main><h1>This invite link is incomplete</h1><p>Ask the host for a new QR code or invite link from their Kin Relay host screen.</p></main>`;
+  }
+  const game = (J.GAME_NAMES && J.GAME_NAMES[parsed.g]) || parsed.g;
+  const room = parsed.table.room ? `"${parsed.table.room}"` : "a table";
+  const web = J.formatLink(J.JOIN_HOME, parsed);
+  const hasLock = !!parsed.k;
+  const roomCode = parsed.c;
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>You're invited to ${esc(game)} on Kin Relay</title>
+<style>${css}</style>
+<main>
+  <h1>You're invited to ${esc(game)}</h1>
+  <p>The room is ${esc(room)}. Open this invite in Kin Relay to join with the room already filled in.</p>
+  ${hasLock ? "<p>This link includes the relay lock code, so you won't need to type it.</p>" : (CODE ? "<p>This relay is locked. Kin Relay will ask you for the access code the host gave you.</p>" : "")}
+  <div class="row">
+    <a class="btn primary" href="${esc(web)}">Open in the Kin Relay web app</a>
+    <button type="button" class="ghost" id="copyLink">Copy invite link</button>
+  </div>
+  <label for="roomCode">Room invite code</label>
+  <div class="row"><input id="roomCode" readonly value="${esc(roomCode)}"><button type="button" class="ghost" id="copyCode">Copy code</button></div>
+  <p class="note"><small>If you already have the Kin Relay app, paste the link or the room code there. The relay only passes table messages. It never sees anyone's Kindroid key.</small></p>
+</main>
+<script>
+const web = ${JSON.stringify(web)};
+function copy(id, text, btn){ navigator.clipboard.writeText(text).then(()=>{ btn.textContent="Copied"; setTimeout(()=>btn.textContent=btn.dataset.label, 1600); }).catch(()=>{ document.getElementById(id).select(); }); }
+const a=document.getElementById("copyLink"); a.dataset.label=a.textContent; a.onclick=()=>copy("copyLink", web, a);
+const b=document.getElementById("copyCode"); b.dataset.label=b.textContent; b.onclick=()=>copy("roomCode", document.getElementById("roomCode").value, b);
+</script>`;
 }
 
 // ---------- WebSocket (RFC 6455, just what the relay needs; no packages) ----------

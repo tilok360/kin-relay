@@ -181,6 +181,38 @@
         <div class="msg" id="relayMsg" role="status"></div>
         <label class="choice pc-only"><input type="checkbox" id="ownRelay"><span>Run a relay on this PC<small>For friends on your home network (or with port forwarding or a free tunnel, see the README). Give them the address below.</small></span></label>
         <code class="share pc-only" id="ownRelayAddr" hidden></code>
+        <div id="relayLock" class="pc-only lockbox" hidden>
+          <div class="keystate" id="lockState" role="status"></div>
+          <div id="lockOpen">
+            <button type="button" class="primary" id="lockRelay">Lock my relay with a code</button>
+            <p class="hint">Optional. Only people with the code can use your relay — helpful if you share it beyond your home network.</p>
+          </div>
+          <div id="lockOn" hidden>
+            <label for="lockCode">Lock code</label>
+            <div class="row">
+              <input id="lockCode" class="grow" type="password" autocomplete="off" spellcheck="false" readonly>
+              <button type="button" class="ghost" id="showLock" aria-pressed="false" aria-controls="lockCode">Show</button>
+              <button type="button" class="ghost" id="copyLock">Copy</button>
+            </div>
+            <div class="row btnrow">
+              <button type="button" class="ghost" id="changeLock">Change code</button>
+              <button type="button" class="ghost danger" id="unlockRelay">Unlock</button>
+            </div>
+          </div>
+          <div id="relayInvite" class="invitebox" hidden>
+            <figure class="qrcard">
+              <div id="relayQr"></div>
+            </figure>
+            <div class="invitefields">
+              <label for="relayShareLink">Invite link for this relay</label>
+              <div class="row">
+                <input id="relayShareLink" class="grow" readonly spellcheck="false" aria-describedby="relayShareHint">
+                <button type="button" class="ghost" id="copyRelayLink">Copy link</button>
+              </div>
+              <p class="hint" id="relayShareHint">Friends can scan the QR or paste the link into Settings → Relay address. If the relay is locked, this link already includes the code.</p>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   </section>
@@ -210,6 +242,9 @@
   <div class="msg" id="expMsg" role="status" aria-live="polite"></div>
   <div class="row dlgbtns"><button type="button" class="ghost" id="expCancel">Cancel</button><button type="button" class="primary" id="expGo">Export</button></div>
 </dialog>
+<script src="/vendor/qrcode-generator.js"></script>
+<script src="/qr.js"></script>
+<script src="/join.js"></script>
 <script src="/chario.js"></script>
 <script src="/lobby.js"></script>
 </body>
