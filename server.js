@@ -22,6 +22,7 @@ const I = require("./lib/installer");
 const IO = require("./public/chario.js");
 
 const VERSION = "1.3.1";
+if (KD.Api && KD.Api.syncFromSettings) KD.Api.syncFromSettings(S.settings());
 // Games you add go to APPS_DIR: the games/ folder next to this file when run from the zip, or your data folder in the
 // Windows app (its program folder is replaced on every update). Games that come with the Windows app are read from
 // BUILTIN_DIR; one you add with the same name takes its place.
@@ -227,7 +228,7 @@ function publicState() {
   const rl = [...links.entries()].map(([k, l]) => ({ app: k.split(":")[0], state: l.state, why: l.why || "" }));
   return {
     version: VERSION, apps: appList, lan: lan(), ownRelay: !!ownRelay,
-    settings: { name: s.name, kins: s.kins.map((k) => ({ id: k.id, cid: k.cid, name: k.name, ai_id: k.ai_id, share_code: k.share_code, notes: k.notes, avatar: k.avatar, hasDetails: Object.keys(k.details || {}).length > 0 })), currentKin: s.currentKin || (s.kins[0] || {}).id || "", relay: s.relay, ownRelayPort: s.ownRelayPort, askStyle: s.askStyle, welcomeDone: !!s.welcomeDone },
+    settings: { name: s.name, kins: s.kins.map((k) => ({ id: k.id, cid: k.cid, name: k.name, ai_id: k.ai_id, share_code: k.share_code, notes: k.notes, avatar: k.avatar, hasDetails: Object.keys(k.details || {}).length > 0 })), currentKin: s.currentKin || (s.kins[0] || {}).id || "", relay: s.relay, ownRelayPort: s.ownRelayPort, askStyle: s.askStyle, welcomeDone: !!s.welcomeDone, apiVersion: s.apiVersion === "v2" ? "v2" : "v1" },
     games: Object.fromEntries([...apps.keys()].map((slug) => { const g = S.gameKins(s, slug); return [slug, { kins: g.kins.map((k) => k.id), current: g.current, chosen: g.chosen }]; })),
     key: key ? { set: true, hint: "kn_…" + key.slice(-4), protection: S.keyProtection() } : { set: false, protection: S.keyProtection() === "encrypted" ? "locked" : "none" },
     desktop: !!process.versions.electron,
@@ -267,6 +268,7 @@ async function api(req, res, url) {
       if (typeof b.name === "string") keep.name = b.name.trim().slice(0, 40);
       if (typeof b.currentKin === "string") keep.currentKin = b.currentKin;
       if (b.askStyle === "chat" || b.askStyle === "quiet") keep.askStyle = b.askStyle;
+      if (b.apiVersion === "v1" || b.apiVersion === "v2") keep.apiVersion = b.apiVersion;
       let relayChanged = false;
       if (typeof b.relay === "string") {
         const r = b.relay.trim();
@@ -275,8 +277,14 @@ async function api(req, res, url) {
       }
       if (b.welcomeDone === true) keep.welcomeDone = true;
       S.saveSettings(keep);
+      if (KD.Api && KD.Api.syncFromSettings) KD.Api.syncFromSettings(keep);
       if (relayChanged) refreshLinks();
       return json(res, 200, { ok: true, state: publicState() });
+    }
+    case "/api/api-health": {
+      const typed = String(b.apiKey || "").replace(/[\s\u200b-\u200d\ufeff]/g, "");
+      const c = await KD.checkHealth(typed || S.apiKey());
+      return json(res, 200, { ok: c.ok, changed: !!c.changed, state: c.state, message: c.message, version: c.version, apiVersion: (KD.Api && KD.Api.getVersion && KD.Api.getVersion()) || "v1" });
     }
     case "/api/key": {
       // clear: forget it. test: check a typed key (or the saved one) without saving. apiKey: check, then save if Kindroid didn't refuse it.

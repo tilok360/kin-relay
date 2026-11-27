@@ -145,6 +145,16 @@
         </div>
         <div class="result" id="keyMsg" role="status" aria-live="polite"></div>
         <p class="hint" id="keyWhere"></p>
+        <label for="apiVersion">Kindroid API version</label>
+        <p class="hint">The public Kindroid API is still v1. Staff have mentioned a future permissioned v2, with no date and no published endpoints. Leave this on v1. The v2 option is a placeholder only — it will not invent addresses or call unofficial paths.</p>
+        <select id="apiVersion" aria-label="Kindroid API version">
+          <option value="v1">v1 — current public API (recommended)</option>
+          <option value="v2">v2 — placeholder (not published yet)</option>
+        </select>
+        <div class="row btnrow">
+          <button class="ghost" id="checkApiHealth" type="button">Check the API</button>
+        </div>
+        <div class="result" id="apiHealthMsg" role="status" aria-live="polite"></div>
       </section>
 
       <section class="panel" aria-labelledby="hYou">

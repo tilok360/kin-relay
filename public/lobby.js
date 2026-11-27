@@ -382,6 +382,12 @@
       ? "Saved only on this PC, encrypted by Windows for your account. It's never put in a game, a file you share or a message to another player."
       : "Saved only on this PC, in your data folder, readable only by your account. It's never put in a game, a file you share or a message to another player.";
     if (full) { $("relay").value = s.relay || ""; $("myName").value = s.name || ""; }
+    if ($("apiVersion")) $("apiVersion").value = s.apiVersion === "v2" ? "v2" : "v1";
+    if ($("apiVersion") && $("apiHealthMsg") && !$("apiHealthMsg").dataset.held) {
+      $("apiHealthMsg").textContent = s.apiVersion === "v2"
+        ? "API v2 is not published yet. Switch back to v1 to talk to your Kins."
+        : "Using the current public API (v1).";
+    }
     for (const r of document.querySelectorAll('input[name="askStyle"]')) r.checked = r.value === (s.askStyle || "chat");
     $("ownRelay").checked = !!state.ownRelay;
     const own = $("ownRelayAddr");
@@ -426,6 +432,24 @@
   };
   $("clearKey").onclick = () => dialog("Remove your API key?", [el("p", null, "Kin play stops until you add a key again. Solo games keep working.")], [["Cancel", null], ["Remove", async () => { const r = await api("/api/key", { clear: true }); state = r.state; renderSettings(); msg("keyMsg", r.message, true); }, "primary"]]);
   $("myName").onchange = async () => { const r = await api("/api/settings", { name: $("myName").value }); state = r.state; renderSettings(); toast("Name saved."); };
+  if ($("apiVersion")) $("apiVersion").onchange = async () => {
+    const v = $("apiVersion").value === "v2" ? "v2" : "v1";
+    const r = await api("/api/settings", { apiVersion: v });
+    if (r.state) state = r.state;
+    if ($("apiHealthMsg")) { delete $("apiHealthMsg").dataset.held; }
+    renderSettings();
+    toast(v === "v2" ? "Saved. API v2 is not published yet — switch back to v1 to talk to your Kins." : "Saved. Using the current public API (v1).");
+  };
+  if ($("checkApiHealth")) $("checkApiHealth").onclick = async () => {
+    const box = $("apiHealthMsg");
+    if (box) { box.textContent = "Checking Kindroid's API…"; box.dataset.held = "1"; }
+    const r = await api("/api/api-health", { apiKey: $("apiKey").value.trim() });
+    if (box) {
+      box.textContent = (r.ok ? "✓ " : "✕ ") + (r.message || "No reply.");
+      box.dataset.held = "1";
+    }
+    if (r.changed) toast("Kindroid's API looks changed. " + (r.message || ""));
+  };
   for (const r of document.querySelectorAll('input[name="askStyle"]')) r.onchange = async () => {
     if (r.value === "quiet" && !state.settings.kins.some((k) => k.share_code)) toast("Add a share code to your Kin on Characters for quiet asking. Until then, asks go to your chat.");
     const x = await api("/api/settings", { askStyle: r.value }); state = x.state; renderSettings();
