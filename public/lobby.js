@@ -24,7 +24,7 @@
 
   document.body.classList.toggle("web", WEB);
   // ---------- views ----------
-  const VIEWS = ["welcome", "games", "characters", "settings"];
+  const VIEWS = ["welcome", "games", "characters", "settings", "downloads"];
   function route() {
     let v = location.hash.slice(1);
     if (!VIEWS.includes(v)) v = state && !state.settings.welcomeDone ? "welcome" : "games";

@@ -12,6 +12,8 @@ This runs the relay (not the games) on Cloudflare's free Workers plan, so friend
    address then becomes `https://kin-relay.<your-name>.workers.dev/?k=<code>`. (If you run the relay on your PC
    instead, use Settings → **Lock my relay with a code**. That uses the same `RELAY_CODE` check.)
 
+Deliveries are rate-limited per IP (900/min) and per mailbox (600/min), the same caps as the PC relay.
+
 It uses one Durable Object per mailbox (SQLite-backed, which the free plan includes). WebSockets hibernate while
 quiet, so idle tables cost nothing. Free-plan limits (requests a day, Durable Object usage) are far above what a few
 game tables use, but check Cloudflare's current free-plan limits if you host for many people.

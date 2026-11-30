@@ -1,13 +1,15 @@
 // kin-roomsPlus: a private chat room shared by several people; each member may bring 2 Kins and the host may bring 3.
 // No server: the host's copy of this app IS the room. It keeps the true log, the settings and the member list,
 // and passes each message to every member's copy through their own app address (the inbound trigger "room").
-// Every delivery is signed with HMAC-SHA256 using the room's signing key (32 random bytes carried in the invite code), and checked on arrival
-// (bad, unsigned, stale or replayed deliveries are dropped). Messages only ever go to:
+// The invite key only authorizes a join request. After the host admits a guest, that guest gets their own signing key;
+// every later chat or move is signed with it and checked against the claimed from id. Removing a guest drops their key immediately (no grace period).
+// Bad, unsigned, stale or replayed deliveries are dropped. Messages only ever go to:
 //   - the invite code the member typed (member -> host), or
 //   - members the host admitted by tapping Admit (host -> member).
 // The screen writes commands into cmds/ and reads view.json. Nothing here is ever posted publicly.
 const { spawn } = require("child_process");
 const crypto = require("crypto");
+const Auth = require("./kr-table-auth");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -226,8 +228,14 @@ async function loadKins() {
 }
 
 // ---------- sending ----------
+function hostKeyForAddr(addr) {
+  const bag = (room && room.members) || {};
+  for (const m of Object.values(bag)) if (m && m.addr === addr && m.status === "in" && Auth.isKey(m.key)) return m.key;
+  return cfg.pw; // invite key, used only for joinack / declined / welcome (before the guest has their own key)
+}
 function enqueue(addr, ev, key) {
   if (!okAddr(addr)) return;
+  if (key == null && cfg.mode === "host") key = hostKeyForAddr(addr);
   const q = (outq[addr] = outq[addr] || []);
   if (ev.t === "state") { const i = q.findIndex((x) => x.ev.t === "state"); if (i >= 0) q.splice(i, 1); } // only the newest state matters
   q.push({ ev, key: key || cfg.pw });
@@ -306,10 +314,12 @@ function verify(body) {
   let env = body;
   if (typeof env === "string") { try { env = JSON.parse(env); } catch { return no("not room data"); } }
   if (!env || env.v !== 1 || typeof env.p !== "string" || typeof env.s !== "string" || env.p.length > 300000) return no("not a signed room delivery");
-  const keys = [cfg.pw]; if (cfg.prevPw && now() < cfg.prevUntil) keys.push(cfg.prevPw);
-  if (!keys.some((k) => k && sameHex(hmac(k, env.p), env.s))) return no("wrong room key (an old or different invite code)");
   let p; try { p = JSON.parse(env.p); } catch { return no("unreadable"); }
   if (!p || typeof p.nonce !== "string" || !/^[0-9a-f]{16}$/.test(String(p.from)) || !Array.isArray(p.events)) return no("malformed");
+  const keys = cfg.mode === "host"
+    ? Auth.keysForHost(cfg.pw, (from) => { const m = ((room && room.members) || {})[from]; return (m && m.status === "in" && m.key) || ""; }, p.from, p.events)
+    : Auth.keysForMember({ joined: !!cfg.joined, key: cfg.pw });
+  if (!Auth.signatureOk({ v: 1, p: env.p, s: env.s }, keys)) return no("wrong or unexpected key (the invite code only authorizes a join; admitted guests use their own key)");
   if (Math.abs(now() - Number(p.ts)) > STALE_MS) return no(`too old (${Math.round(Math.abs(now() - Number(p.ts)) / 60000)} min; it waited too long to be read)`);
   if (seenNonce[p.nonce]) return no("a repeat of one already read");
   seenNonce[p.nonce] = now();
@@ -767,7 +777,7 @@ async function memberGot(p) {
       if (cfg.joinStage === "sent" || cfg.joinStage === "delivered") cfg.joinStage = "received";
       note = "Review the host's current room rules below. The host can admit you after you confirm.";
     }
-    else if (ev.t === "welcome") { cfg.joinStage = "admitted"; cfg.joined = true; cfg.preview = null; cfg.rulesAcceptedHash = ""; cfg.roomPub = safeRoom(ev.room); log = (Array.isArray(ev.log) ? ev.log : []).slice(-LOG_KEEP).map(safeEntry).filter((m) => m && !explicit(m.text)); if (Array.isArray(ev.ooc)) { ooc = ev.ooc.slice(-OOC_KEEP).map(safeOoc).filter(Boolean); await saveOoc(); } note = "You're in."; await saveLog(); }
+    else if (ev.t === "welcome") { const nk = String(ev.key || ""); if (Auth.isKey(nk)) cfg.pw = nk; cfg.joinStage = "admitted"; cfg.joined = true; cfg.preview = null; cfg.rulesAcceptedHash = ""; cfg.roomPub = safeRoom(ev.room); log = (Array.isArray(ev.log) ? ev.log : []).slice(-LOG_KEEP).map(safeEntry).filter((m) => m && !explicit(m.text)); if (Array.isArray(ev.ooc)) { ooc = ev.ooc.slice(-OOC_KEEP).map(safeOoc).filter(Boolean); await saveOoc(); } note = "You're in."; await saveLog(); }
     else if (ev.t === "bg") {
       if (ev.clear) { cfg.bgPath = ""; continue; }
       const id = clean(ev.id, 20); if (!/^[a-f0-9]{12}$/.test(id) || typeof ev.data !== "string" || ev.data.length > BG_MAX * 1.4) continue;
@@ -804,7 +814,7 @@ async function memberGot(p) {
       if (k) { await kinTurn(k.id, "", ev.autoPost === true); if (KR && ev.id && cfg.mode === "member") enqueue(cfg.hostAddr, { t: "talkdone", kinId: k.id, job: String(ev.id) }); }
       else { note = "The host selected a Kin that is not in your room."; if (KR && ev.id && cfg.mode === "member") enqueue(cfg.hostAddr, { t: "talkdone", kinId: String(ev.kinId), job: String(ev.id) }); }
     }
-    else if (ev.t === "rotate") { cfg.prevPw = cfg.pw; cfg.prevUntil = now() + 10 * 60000; const nk = String(ev.pw || ""); if (/^[0-9a-f]{64}$/.test(nk)) { cfg.pw = nk; note = "The host changed the room key."; } }
+    else if (ev.t === "rotate") { const nk = String(ev.key || ev.pw || ""); if (Auth.isKey(nk)) { cfg.pw = nk; note = "The host issued you a new room key."; } }
     else if (ev.t === "error") { note = clean(ev.text, 200); if (ev.lid) { pending = pending.filter((x) => x.lid !== ev.lid); pendingOoc = pendingOoc.filter((x) => x.lid !== ev.lid); } }
     else if (ev.t === "declined" || ev.t === "kicked" || ev.t === "closed") {
       if (ev.t !== "declined") await tellKins(true);
@@ -1008,8 +1018,9 @@ async function doCmd(c) {
       const seats = inMembers().filter(([, x]) => !x.spectator).length + 1;
       if (!m.spectator && seats >= room.seatLimit) { note = "The room is full. Raise the seat limit or admit them as a spectator."; return; }
       m.status = "in"; m.seen = now();
-      await sendBgTo(m.addr);
-      enqueue(m.addr, { t: "welcome", room: pub(), log: log.slice(-60).map((x) => { const y = { ...x }; delete y.audio; delete y.image; return y; }), ooc: ooc.slice(-60) });
+      if (!Auth.isKey(m.key)) m.key = Auth.newKey();
+      enqueue(m.addr, { t: "welcome", key: m.key, room: pub(), log: log.slice(-60).map((x) => { const y = { ...x }; delete y.audio; delete y.image; return y; }), ooc: ooc.slice(-60) }, cfg.pw);
+      await sendBgTo(m.addr); // after welcome, so it is signed with the new personal key
       await systemNote(`${m.name} joined${m.spectator ? " to watch" : ""}.`); shareState();
     }
   }
@@ -1042,13 +1053,10 @@ async function doCmd(c) {
   else if (t === "pick") await giveTurn(roomKins().find((k) => k.id === String(c.kinId)));
   else if (t === "kick") {
     const id = String(c.member), m = room.members[id]; if (!m) return;
-    room.bans.push({ id, addr: m.addr, name: m.name }); delete room.members[id];
-    enqueue(m.addr, { t: "kicked" }); await flush(true);
-    const newPw = rid(32); // a fresh key; the removed person never gets it
-    for (const [, mm] of inMembers()) enqueue(mm.addr, { t: "rotate", pw: newPw }, cfg.pw);
-    await flush(true);
-    cfg.prevPw = cfg.pw; cfg.prevUntil = now() + 10 * 60000; cfg.pw = newPw;
-    await systemNote(`${m.name} was removed by the host.`); shareState(); note = `${m.name} removed and banned. The room key changed, so the old invite code no longer works; the new code is below.`;
+    room.bans.push({ id, addr: m.addr, name: m.name });
+    enqueue(m.addr, { t: "kicked" }, m.key); await flush(true);
+    delete m.key; delete room.members[id]; // drop their key immediately; no grace period
+    await systemNote(`${m.name} was removed by the host.`); shareState(); note = `${m.name} removed and banned. Their room key no longer works.`;
   }
   else if (t === "unban") { room.bans = room.bans.filter((b) => b.id !== String(c.member)); }
   else if (t === "savetpl") {

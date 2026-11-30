@@ -46,10 +46,15 @@ Kin Casino and Kin Hold'em use:
 2. **Hidden information goes only to its owner.** Send each member a view built for them: their own cards, everyone
    else's as a count. Never send the full deck to a player. The relay operator can read messages (they're signed,
    not encrypted), so keep anything private out of the table you broadcast.
-3. **Invite codes, no "password" wording.** `TABLE-` + base64url of `{a: hostAddress, r: tableName, h: hostId, k: tableKey}`.
-   The table key (32 random bytes, hex) signs every delivery with HMAC-SHA256 over the payload, and the payload
-   carries `from`, `ts` and a `nonce`. Drop anything unsigned, stale (over 20 minutes) or replayed. Removing a player
-   rotates the key.
+3. **Invite codes, no "password" wording.** `TABLE-` / `ROOM-` + base64url of `{a: hostAddress, r: tableName, h: hostId, k: joinKey}`.
+   The join key (32 random bytes, hex) authorizes a **join request only**. After the host admits a guest, the host
+   issues that guest their own key (in the `welcome` event, still signed with the join key) and the guest uses it
+   from then on. Every later chat or move is signed with HMAC-SHA256 over the payload (`from`, `ts`, `nonce` and
+   events) using that guest's key; the host checks the signature against the claimed `from` id. A delivery signed
+   with the join key that is not a join-only request is dropped, so the invite cannot be used to spoof an admitted
+   player's moves. Drop anything unsigned, stale (over 20 minutes) or replayed. Removing a guest **drops their key
+   immediately** (no grace period). The join key itself is unchanged, so the host does not have to share a new
+   invite; the removed person is also banned from rejoining unless the host unbans them.
 4. **Rejoin.** A member who comes back re-sends `join` with the same id and gets the current view. The relay keeps
    undelivered messages for 15 minutes.
 5. **Turn timers.** Keep `deadline` in the state and end each run with `kin end --next <deadline>`. When the wake

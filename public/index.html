@@ -16,6 +16,7 @@
     <a role="tab" href="#games" id="tab-games">Games</a>
     <a role="tab" href="#characters" id="tab-characters">Characters</a>
     <a role="tab" href="#settings" id="tab-settings">Settings</a>
+    <a role="tab" href="#downloads" id="tab-downloads">Downloads</a>
   </nav>
   <div class="grow"></div>
   <a class="pill" href="#settings" title="Kindroid API key"><span class="dot" id="keyDot"></span><span id="keyTxt">No key yet</span></a>
@@ -28,7 +29,7 @@
     <div class="welcome">
       <img class="wlogo" src="/art/logo.svg" alt="">
       <h2 id="wH">Welcome to Kin Relay</h2>
-      <p class="lead">Play your Kindroid games here on your PC, free of Kindroid Apps credits. Solo games are ready now, no setup needed. To play with your Kin, do these two steps once.</p>
+      <p class="lead">Play your Kindroid games here on your device. Kin Relay does not use Kindroid Apps credits. Playing with a Kin needs a Kindroid subscription and your API key. Solo games are ready now, no setup needed. To play with your Kin, do these two steps once.</p>
       <ol class="steps">
         <li class="step" id="wStepKey">
           <span class="num">1</span>
@@ -47,6 +48,51 @@
         </li>
       </ol>
       <button class="ghost" id="wDone">I'm done. Show my games</button>
+      <p class="lead" style="margin-top:22px"><a href="#downloads">Download Kin Relay</a> for Windows, Mac, Android or iPhone.</p>
+    </div>
+  </section>
+
+  <!-- ================= Downloads ================= -->
+  <section class="view" id="view-downloads" hidden aria-labelledby="dlH">
+    <div class="welcome downloads">
+      <h2 id="dlH">Download Kin Relay</h2>
+      <p class="lead">Every link always points at the newest version. Kin Relay is free and open source. It does not use Kindroid Apps credits; talking with a Kin uses your Kindroid API key and needs a Kindroid subscription.</p>
+      <ul class="dllist">
+        <li>
+          <a class="primary btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/Kin-Relay-Setup.exe">Windows 10/11 — installer</a>
+          <small>About 110 MB. If Windows shows “Windows protected your PC”, click More info, then Run anyway (the app is not code-signed).</small>
+        </li>
+        <li>
+          <a class="ghost btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/Kin-Relay-Portable.zip">Windows — portable zip</a>
+          <small>Unzip and double-click Start Kin Relay.bat. No installer.</small>
+        </li>
+        <li>
+          <a class="primary btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/Kin-Relay-Mac-AppleSilicon.zip">Mac — Apple Silicon (M1 or newer)</a>
+          <small>Unzip and drag Kin Relay into Applications. It has not been tried on a real Mac yet. The first time: right-click, Open. It isn’t signed by Apple.</small>
+        </li>
+        <li>
+          <a class="ghost btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/Kin-Relay-Mac-Intel.zip">Mac — Intel</a>
+          <small>Same steps as Apple Silicon.</small>
+        </li>
+        <li>
+          <a class="primary btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/Kin-Relay.apk">Android — APK</a>
+          <small>Sideload (not on Google Play). Allow install from this source, then Install. If Play Protect warns, choose Install anyway.</small>
+        </li>
+        <li>
+          <a class="ghost btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/SHA256SUMS.txt">Checksums (SHA256SUMS.txt)</a>
+        </li>
+      </ul>
+      <h3>iPhone and iPad</h3>
+      <ol class="steps">
+        <li class="step done">
+          <span class="num">1</span>
+          <div><h3>Open this site in Safari</h3><p>Use <a href="https://tilok360.github.io/kin-relay/">tilok360.github.io/kin-relay</a> (the page you may already be on).</p></div>
+        </li>
+        <li class="step done">
+          <span class="num">2</span>
+          <div><h3>Add it to your Home Screen</h3><p>Tap Share, then Add to Home Screen, then Add. Open Kin Relay from the Home Screen so it keeps its own storage.</p></div>
+        </li>
+      </ol>
     </div>
   </section>
 
@@ -217,7 +263,7 @@
     </div>
   </section>
 </main>
-<footer>Kin Relay {{VERSION}} · made by tilok360 · play chips only · not made by or connected to Kindroid · original art · <a href="#welcome">Getting started</a></footer>
+<footer>Kin Relay {{VERSION}} · made by tilok360 · play chips only · not made by or connected to Kindroid · original art · <a href="#welcome">Getting started</a> · <a href="#downloads">Downloads</a></footer>
 <div class="dropcover" id="dropcover" aria-hidden="true"><div><img src="/art/logo.svg" alt=""><strong>Drop to add this game</strong><span>.gz from "Get its code" (also .tgz, .tar or .zip)</span></div></div>
 <dialog id="dlg" aria-labelledby="dlgH"><h2 id="dlgH"></h2><div id="dlgBody"></div><div class="row dlgbtns" id="dlgBtns"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

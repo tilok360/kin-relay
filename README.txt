@@ -148,7 +148,9 @@ IMPORT AND EXPORT KINS
    Then: the host opens the game (Kin Casino, Kin Hold'em, Kin-manatee or Rooms), chooses "Host a table" or
    "Host a room", and shares the invite. The host screen shows a QR code and a short invite link as well as the
    invite code. Friends can scan the QR (or open the link) to join with the room already filled in, or choose
-   "Join" and paste the code. The host admits them. Each person may bring one Kin.
+   "Join" and paste the code. The host admits them. After they are admitted, each guest gets their own signing key
+   for every move and chat line; removing them drops that key immediately. The invite code only authorizes the join
+   request. Each person may bring one Kin.
    If a PC sleeps or a connection drops, the relay keeps that player's messages for 15 minutes, so they can rejoin.
    Optional: to keep strangers off a public relay, tick "Run a relay on this PC", then "Lock my relay with a code".
    Kin Relay makes a code or you type one. The share address then ends in ?k=<code>. Guests who open a locked
