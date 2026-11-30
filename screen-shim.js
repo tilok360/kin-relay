@@ -101,10 +101,94 @@
   }
   window.KRKins = { player: () => player, list: () => kins.slice(), get: byId, enhance, chooser, onChange: (f) => { cbs.push(f); if (kins.length) setTimeout(() => { try { f(kins); } catch {} }, 0); } }; // a late listener is told about the list that already came
   window.addEventListener("message", (e) => {
-    const d = e.data; if (!d || d.kin !== "kins" || e.source !== parent) return;
-    kins = Array.isArray(d.kins) ? d.kins.filter((k) => k && k.id).map((k) => ({ id: String(k.id), name: String(k.name || "Kin").slice(0, 40), avatar: typeof k.avatar === "string" && k.avatar.startsWith("data:image/") ? k.avatar : "" })) : [];
-    player = typeof d.player === "string" ? d.player.slice(0, 40) : player;
-    for (const f of cbs) { try { f(kins); } catch {} }
+    const d = e.data; if (!d || e.source !== parent) return;
+    if (d.kin === "kins") {
+      kins = Array.isArray(d.kins) ? d.kins.filter((k) => k && k.id).map((k) => ({ id: String(k.id), name: String(k.name || "Kin").slice(0, 40), avatar: typeof k.avatar === "string" && k.avatar.startsWith("data:image/") ? k.avatar : "" })) : [];
+      player = typeof d.player === "string" ? d.player.slice(0, 40) : player;
+      for (const f of cbs) { try { f(kins); } catch {} }
+      return;
+    }
+    if (d.kr === "invite-card") { paintInvite(d); return; }
+    if (d.kr === "join" && d.code) applyJoinCode(d.code);
   });
   try { parent.postMessage({ kin: "kins" }, "*"); } catch {}
+
+  // ---------- 3. QR invite on a host screen, and prefilled join ----------
+  const style2 = document.createElement("style");
+  style2.textContent = ".kr-invite-card{margin-top:12px;padding:12px 14px;border-radius:16px;background:linear-gradient(160deg,#241a44cc,#160f2bcc);border:1px solid #ffffff22;color:inherit;font:15px/1.45 system-ui,sans-serif}"
+    + ".kr-invite-card h3{margin:0 0 6px;font-size:16px}"
+    + ".kr-invite-card .invitebox{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}"
+    + ".kr-invite-card .qrcard{margin:0;padding:8px;background:#fff;border:1px solid #ffd36b99;border-radius:14px;flex:none}"
+    + ".kr-invite-card .qrcard svg,.kr-invite-card .qrcard img{display:block;width:132px;height:132px}"
+    + ".kr-invite-card .invitefields{flex:1 1 200px;min-width:0}"
+    + ".kr-invite-card label{display:block;font-size:13px;opacity:.85;margin:0 0 4px}"
+    + ".kr-invite-card .row{display:flex;gap:8px;align-items:center}"
+    + ".kr-invite-card input[type=text]{flex:1;min-width:0;padding:8px 10px;border-radius:10px;border:1px solid #ffffff33;background:#00000044;color:inherit;font:inherit;font-size:13px}"
+    + ".kr-invite-card button{cursor:pointer;border:1px solid #ffffff33;border-radius:10px;padding:8px 12px;background:#ffffff14;color:inherit;font:inherit}"
+    + ".kr-invite-card button:focus-visible,.kr-invite-card input:focus-visible{outline:3px solid #ffd36b;outline-offset:2px}"
+    + ".kr-invite-card .choice{display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:14px;cursor:pointer}"
+    + ".kr-invite-card .choice input{width:auto;margin-top:3px}"
+    + ".kr-invite-card .hint{margin:6px 0 0;font-size:13px;opacity:.8}";
+  (document.head || document.documentElement).appendChild(style2);
+
+  const slugOf = () => (window.__KR && window.__KR.slug) || "";
+  let includeLock = false, lastCode = "", askId = 0;
+  function applyJoinCode(code) {
+    const tab = document.getElementById("tJoin");
+    if (tab) tab.click();
+    const box = document.getElementById("jCode");
+    if (box) {
+      box.value = code;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+  function paintInvite(d) {
+    const inv = document.getElementById("invite");
+    if (!inv) return;
+    let card = document.getElementById("kr-invite-card");
+    if (!d || !d.link) { if (card) card.remove(); return; }
+    if (!card) {
+      card = document.createElement("div");
+      card.id = "kr-invite-card";
+      card.className = "kr-invite-card";
+      card.innerHTML = "<h3>QR invite</h3><div class=\"invitebox\"><figure class=\"qrcard\"><div id=\"krInviteQr\"></div></figure><div class=\"invitefields\"><label for=\"krInviteLink\">Invite link</label><div class=\"row\"><input id=\"krInviteLink\" type=\"text\" readonly spellcheck=\"false\" aria-describedby=\"krInviteHint\"><button type=\"button\" id=\"krCopyLink\">Copy link</button></div>"
+        + "<label class=\"choice\"><input type=\"checkbox\" id=\"krIncludeLock\"><span>Include the relay lock code in this link<small class=\"hint\"> Only turn this on if you trust everyone who will see the link or the QR code.</small></span></label>"
+        + "<p class=\"hint\" id=\"krInviteHint\">Friends can scan the QR or open the link to join with the room already filled in.</p></div></div>";
+      inv.parentNode.insertBefore(card, inv.nextSibling);
+      const chk = card.querySelector("#krIncludeLock");
+      chk.checked = includeLock;
+      chk.addEventListener("change", () => { includeLock = chk.checked; requestInvite(true); });
+      card.querySelector("#krCopyLink").addEventListener("click", async () => {
+        const v = card.querySelector("#krInviteLink").value;
+        try { await navigator.clipboard.writeText(v); } catch {}
+      });
+    }
+    const qbox = card.querySelector("#krInviteQr");
+    qbox.replaceChildren();
+    if (d.svg) qbox.innerHTML = d.svg;
+    const inp = card.querySelector("#krInviteLink");
+    inp.value = d.link || "";
+    const alt = d.alt || "QR code: invite to this Kin Relay room";
+    const svg = qbox.querySelector("svg");
+    if (svg) { svg.setAttribute("aria-label", alt); svg.setAttribute("role", "img"); }
+  }
+  function requestInvite(force) {
+    const inv = document.getElementById("invite");
+    const code = inv && (inv.value || inv.textContent || "").trim();
+    if (!code || !/^(TABLE|ROOM)-/i.test(code)) { paintInvite(null); lastCode = ""; return; }
+    if (!force && code === lastCode) return;
+    lastCode = code;
+    const id = ++askId;
+    try { parent.postMessage({ kr: "invite-card", id, slug: slugOf(), code, includeKey: includeLock }, "*"); } catch {}
+    void id;
+  }
+  function watchInvite() {
+    requestInvite(false);
+    try { new MutationObserver(() => requestInvite(false)).observe(document.documentElement, { childList: true, characterData: true, subtree: true }); } catch {}
+    setInterval(() => requestInvite(false), 2000);
+  }
+  function requestPendingJoin() { try { parent.postMessage({ kr: "want-join" }, "*"); } catch {} }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { watchInvite(); requestPendingJoin(); });
+  else { watchInvite(); requestPendingJoin(); }
 })();

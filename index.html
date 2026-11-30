@@ -21,6 +21,7 @@
     <a role="tab" href="#games" id="tab-games">Games</a>
     <a role="tab" href="#characters" id="tab-characters">Characters</a>
     <a role="tab" href="#settings" id="tab-settings">Settings</a>
+    <a role="tab" href="#downloads" id="tab-downloads">Downloads</a>
   </nav>
   <div class="grow"></div>
   <a class="pill" href="#settings" title="Kindroid API key"><span class="dot" id="keyDot"></span><span id="keyTxt">No key yet</span></a>
@@ -33,7 +34,7 @@
     <div class="welcome">
       <img class="wlogo" src="art/logo.svg" alt="">
       <h2 id="wH">Welcome to Kin Relay</h2>
-      <p class="lead">Play your Kindroid games here on your device, free of Kindroid Apps credits. Solo games are ready now, no setup needed. To play with your Kin, do these two steps once.</p>
+      <p class="lead">Play your Kindroid games here on your device. Kin Relay does not use Kindroid Apps credits. Playing with a Kin needs a Kindroid subscription and your API key. Solo games are ready now, no setup needed. To play with your Kin, do these two steps once.</p>
       <ol class="steps">
         <li class="step" id="wStepKey">
           <span class="num">1</span>
@@ -52,6 +53,51 @@
         </li>
       </ol>
       <button class="ghost" id="wDone">I'm done. Show my games</button>
+      <p class="lead" style="margin-top:22px"><a href="#downloads">Download Kin Relay</a> for Windows, Mac, Android or iPhone.</p>
+    </div>
+  </section>
+
+  <!-- ================= Downloads ================= -->
+  <section class="view" id="view-downloads" hidden aria-labelledby="dlH">
+    <div class="welcome downloads">
+      <h2 id="dlH">Download Kin Relay</h2>
+      <p class="lead">Every link always points at the newest version. Kin Relay is free and open source. It does not use Kindroid Apps credits; talking with a Kin uses your Kindroid API key and needs a Kindroid subscription.</p>
+      <ul class="dllist">
+        <li>
+          <a class="primary btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/Kin-Relay-Setup.exe">Windows 10/11 — installer</a>
+          <small>About 110 MB. If Windows shows “Windows protected your device”, click More info, then Run anyway (the app is not code-signed).</small>
+        </li>
+        <li>
+          <a class="ghost btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/Kin-Relay-Portable.zip">Windows — portable zip</a>
+          <small>Unzip and double-click Start Kin Relay.bat. No installer.</small>
+        </li>
+        <li>
+          <a class="primary btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/Kin-Relay-Mac-AppleSilicon.zip">Mac — Apple Silicon (M1 or newer)</a>
+          <small>Unzip and drag Kin Relay into Applications. It has not been tried on a real Mac yet. The first time: right-click, Open. It isn’t signed by Apple.</small>
+        </li>
+        <li>
+          <a class="ghost btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/Kin-Relay-Mac-Intel.zip">Mac — Intel</a>
+          <small>Same steps as Apple Silicon.</small>
+        </li>
+        <li>
+          <a class="primary btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/Kin-Relay.apk">Android — APK</a>
+          <small>Sideload (not on Google Play). Allow install from this source, then Install. If Play Protect warns, choose Install anyway.</small>
+        </li>
+        <li>
+          <a class="ghost btn" href="https://github.com/tilok360/kin-relay/releases/latest/download/SHA256SUMS.txt">Checksums (SHA256SUMS.txt)</a>
+        </li>
+      </ul>
+      <h3>iPhone and iPad</h3>
+      <ol class="steps">
+        <li class="step done">
+          <span class="num">1</span>
+          <div><h3>Open this site in Safari</h3><p>Use <a href="https://tilok360.github.io/kin-relay/">tilok360.github.io/kin-relay</a> (the page you may already be on).</p></div>
+        </li>
+        <li class="step done">
+          <span class="num">2</span>
+          <div><h3>Add it to your Home Screen</h3><p>Tap Share, then Add to Home Screen, then Add. Open Kin Relay from the Home Screen so it keeps its own storage.</p></div>
+        </li>
+      </ol>
     </div>
   </section>
 
@@ -150,6 +196,16 @@
         </div>
         <div class="result" id="keyMsg" role="status" aria-live="polite"></div>
         <p class="hint" id="keyWhere"></p>
+        <label for="apiVersion">Kindroid API version</label>
+        <p class="hint">The public Kindroid API is still v1. Staff have mentioned a future permissioned v2, with no date and no published endpoints. Leave this on v1. The v2 option is a placeholder only — it will not invent addresses or call unofficial paths.</p>
+        <select id="apiVersion" aria-label="Kindroid API version">
+          <option value="v1">v1 — current public API (recommended)</option>
+          <option value="v2">v2 — placeholder (not published yet)</option>
+        </select>
+        <div class="row btnrow">
+          <button class="ghost" id="checkApiHealth" type="button">Check the API</button>
+        </div>
+        <div class="result" id="apiHealthMsg" role="status" aria-live="polite"></div>
       </section>
 
       <section class="panel" aria-labelledby="hYou">
@@ -176,11 +232,43 @@
         <div class="msg" id="relayMsg" role="status"></div>
         <label class="choice pc-only"><input type="checkbox" id="ownRelay"><span>Run a relay on this device<small>For friends on your home network (or with port forwarding or a free tunnel, see the README). Give them the address below.</small></span></label>
         <code class="share pc-only" id="ownRelayAddr" hidden></code>
+        <div id="relayLock" class="pc-only lockbox" hidden>
+          <div class="keystate" id="lockState" role="status"></div>
+          <div id="lockOpen">
+            <button type="button" class="primary" id="lockRelay">Lock my relay with a code</button>
+            <p class="hint">Optional. Only people with the code can use your relay — helpful if you share it beyond your home network.</p>
+          </div>
+          <div id="lockOn" hidden>
+            <label for="lockCode">Lock code</label>
+            <div class="row">
+              <input id="lockCode" class="grow" type="password" autocomplete="off" spellcheck="false" readonly>
+              <button type="button" class="ghost" id="showLock" aria-pressed="false" aria-controls="lockCode">Show</button>
+              <button type="button" class="ghost" id="copyLock">Copy</button>
+            </div>
+            <div class="row btnrow">
+              <button type="button" class="ghost" id="changeLock">Change code</button>
+              <button type="button" class="ghost danger" id="unlockRelay">Unlock</button>
+            </div>
+          </div>
+          <div id="relayInvite" class="invitebox" hidden>
+            <figure class="qrcard">
+              <div id="relayQr"></div>
+            </figure>
+            <div class="invitefields">
+              <label for="relayShareLink">Invite link for this relay</label>
+              <div class="row">
+                <input id="relayShareLink" class="grow" readonly spellcheck="false" aria-describedby="relayShareHint">
+                <button type="button" class="ghost" id="copyRelayLink">Copy link</button>
+              </div>
+              <p class="hint" id="relayShareHint">Friends can scan the QR or paste the link into Settings → Relay address. If the relay is locked, this link already includes the code.</p>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   </section>
 </main>
-<footer>Kin Relay 1.3.1 · made by tilok360 · play chips only · not made by or connected to Kindroid · original art · <a href="#welcome">Getting started</a></footer>
+<footer>Kin Relay 1.3.2 · made by tilok360 · play chips only · not made by or connected to Kindroid · original art · <a href="#welcome">Getting started</a> · <a href="#downloads">Downloads</a></footer>
 <div class="dropcover" id="dropcover" aria-hidden="true"><div><img src="art/logo.svg" alt=""><strong>Add this game</strong><span>.gz from "Get its code" (also .tgz, .tar or .zip)</span></div></div>
 <dialog id="dlg" aria-labelledby="dlgH"><h2 id="dlgH"></h2><div id="dlgBody"></div><div class="row dlgbtns" id="dlgBtns"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -205,8 +293,11 @@
   <div class="msg" id="expMsg" role="status" aria-live="polite"></div>
   <div class="row dlgbtns"><button type="button" class="ghost" id="expCancel">Cancel</button><button type="button" class="primary" id="expGo">Export</button></div>
 </dialog>
+<script src="vendor/qrcode-generator.js"></script>
+<script src="qr.js"></script>
+<script src="join.js"></script>
 <script src="chario.js"></script>
-<script>window.KR_VERSION="1.3.1"</script>
+<script>window.KR_VERSION="1.3.2"</script>
 <script src="nodelite.js"></script>
 <script src="lib-bundle.js"></script>
 <script src="kr-web.js"></script>

@@ -1,31 +1,63 @@
 Kin Guesses Who
+===============
+A 20-questions mind-reading game. You think of something, and Kinny the Kindroid (original character) asks
+yes/no questions until it guesses it. Answer Yes, Probably, Don't know, Probably not or No.
 
-A twenty-questions game where your Kin guesses the real public figure you are thinking of. It asks one yes/no question at a time (up to 25) and makes a guess when it is fairly sure. Guesses are checked on Wikipedia and Wikidata, so it only names real public figures.
+Categories (pick one, or Anything to mix them all)
+- Famous People: about 1,000 real public figures (Wikidata): stars, leaders, athletes, scientists, artists, historical,
+  religious and notorious figures.
+- Fictional Characters: about 600 characters from books, film, TV, games, anime, cartoons, myths and legends (Wikidata).
+- Animals: 125 animals (original hand-written trait table).
+- Objects & Foods: 200 everyday things, foods and drinks (original hand-written trait table).
+- Places: about 560 countries, cities, landmarks and natural wonders (Wikidata).
+- My Kins: your own Kins or characters, added on the screen with a short form. Stored in this app's files only.
 
-Two ways to play
-- On the screen: Start, then answer each question with Yes, Probably, Don't know, Probably not or No.
-- In chat: say "let's play Kin Guesses Who". Your Kin starts a round and asks you each question in its own words; just answer it, and it passes your answer on. It follows up by itself with the next question or its guess.
+Ways to play
+- Solo (Free · no credits; the default): the whole game runs on the screen. No Kin request, no app run, nothing sent.
+- With my Kin (uses credits): Kinny still does all the thinking; your Kin only speaks. Choose how much:
+  Big moments (start, first guess, result: about 3 Kin requests a round), Every question (about 15-25), or Quiet (0).
+  When stuck (10+ questions, under 25% sure) you can ask your Kin for one hunch (1 request). In Famous People a hunch
+  that isn't in the pack is checked on Wikipedia/Wikidata (check_name action) before it's offered as a guess.
+- In chat: say "let's play Kin Guesses Who". Your Kin starts a round (start_round), puts each of Kinny's questions
+  into its own words and passes your answers back (answer_question). The game itself makes no Kin requests; only the
+  normal chat replies count.
 
-After a round
-- When it guesses right, the figure is added to this app's private learning list, with the answers that led there.
-- When it misses, you can tell it who it was (type the name on the screen, or tell your Kin in chat). The name is checked on Wikipedia and Wikidata before it is added.
-- Your Kin is told how the round went (one short fact that lasts 3 days), so you can talk about it afterwards.
-- Quit ends the round and closes the game; the learning list is kept.
+How Kinny thinks (screen/engine.js)
+- Every candidate has a prior (how well known it is) and a stored value per question: Yes, probably yes, unknown,
+  mixed, probably no, No. Each answer multiplies every candidate by how likely that answer is for it (soft Bayes), so
+  nobody is ever ruled out and a wrong answer can be survived.
+- The next question is the one that leaves the least expected uncertainty (information gain), with a little variety
+  among near-ties.
+- It guesses at about 80% confidence, or 55% with a 4x lead over the runner-up; it also guesses at questions 20, 25
+  and 30. After 3 wrong guesses it shows its top 5. 30 questions at most.
+- Undo (U) takes back the last answer or guess. Keys: 1-5 answers, Y/N for a guess.
 
-Grants
-- kin:read, to have your Kin choose its questions and guesses.
-- net:en.wikipedia.org and net:www.wikidata.org, to search for candidates and check that a guess is a real person.
+Learning (local only, in brain.json)
+- Wins: your answers are kept as votes for that answer, and it becomes a little more likely in future rounds.
+- Losses: tell it what it was (search, or type something new and choose its category). New things are added with your
+  answers as their profile. Optionally add one yes/no question that would have found it, with its answer (and the answer
+  for its last wrong guess); that question joins the pool.
+- Kinny's memory screen exports, imports (merge or replace) and resets it. The old learned.json from version 1 is
+  carried over on first chat use.
 
-Costs
-- Each question or guess is one Kin request on your account and uses Kindroid credits; a round is usually 10 to 25.
-- Running time and data come from the app allowance in Kindroid's Credits. The app runs only when you answer or start a round.
+Files
+- main.js: chat play and the check_name helper. screen/: index.html, style.css, app.js (the screen), engine.js (the
+  brain, shared by screen, main.js and tests), art.js (Kinny, drawn as inline SVG), packs/*.js (one per category,
+  loaded only when needed).
+- tools/: build_wikidata.py + wd.py (Wikidata via the free QLever SPARQL endpoint), handdata.py (original Animals and
+  Objects & Foods tables), pack.py (writes screen/packs). Rebuild: python3 tools/build_wikidata.py && python3 tools/pack.py
+- test/: engine.test.js (node --test test/engine.test.js), sim.js (node test/sim.js 300 1 = 300 games per category with
+  one wrong answer each), harness.html + ui_smoke.py (browser smoke test with a fake Kindroid page).
 
-Files: main.js (the game), screen/ (what you see), sample/ (what the App Library card shows).
+Data and licences
+- Wikidata facts are CC0 (public domain dedication). The questions, trait mapping, Animals and Objects & Foods tables,
+  character and art are original. Questions name no franchises (a few name awards, e.g. Oscar, Grammy, Nobel).
 
-Achievements (judged when a round ends, counted per Kin)
-- Your Kin's: Mind Reader (right in ten questions or fewer), First Try (its first guess is right), Buzzer Beater
-  (right after twenty or more questions), Hot Streak (right three rounds in a row).
-- Yours: Stumper (your Kin can't guess), Red Herring (it makes three wrong guesses in a round), Teacher (you teach it
-  a figure it missed), Master of Mystery (stump it three times).
-The screen shows a seal for each and the Achievements list; your Kin hears them with the round's result and
-remembers them with the round (achievements/<kin>.json).
+Grants: kin:read (your Kin's lines in Kin mode and chat), net:en.wikipedia.org and net:www.wikidata.org (only to check a
+new famous-person name you teach or your Kin's hunch).
+
+Costs: Solo costs nothing. Kin mode: each Kin line is one Kin request (credits). Chat play: just the chat. App runs
+(running time from the app allowance) happen only for chat actions and name checks.
+
+Achievements in chat rounds (per Kin): Mind Reader, First Try, Buzzer Beater, Hot Streak (your Kin's); Stumper,
+Red Herring, Teacher, Master of Mystery (yours).

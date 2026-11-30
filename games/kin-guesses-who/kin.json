@@ -1,7 +1,7 @@
 {
   "kin": 1,
   "name": "Kin Guesses Who",
-  "purpose": "A twenty-questions game where your Kin guesses a real public figure, checking candidates on Wikipedia. After a miss you can type the name to teach it; that name is checked on Wikipedia too.",
+  "purpose": "Kinny the Kindroid guesses what you're thinking of in 20 questions: a famous person, character, animal, object or food, place, or one of your Kins. Solo is free; your Kin can host in chat.",
   "run": {
     "entry": "node main.js",
     "timeout": "3m"
@@ -16,10 +16,24 @@
   "actions": [
     {
       "name": "start_round",
-      "description": "Start a round of Kin Guesses Who: the person thinks of a real public figure and you guess who by asking yes/no questions. Use when they want to play twenty questions or Kin Guesses Who.",
+      "description": "Start a round of Kin Guesses Who: the person thinks of something and you guess it with yes/no questions picked by the game's host, Kinny the Kindroid. Use when they want to play twenty questions, Kin Guesses Who or 'guess what I'm thinking'. Ask which category if they didn't say.",
       "input": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "anything",
+              "people",
+              "fictional",
+              "animals",
+              "objects",
+              "places",
+              "mykins"
+            ],
+            "description": "anything (default), people (famous real people), fictional (characters), animals, objects (objects and foods), places, mykins (their own Kins added on the screen)"
+          }
+        }
       },
       "by": [
         "user",
@@ -29,7 +43,7 @@
     },
     {
       "name": "answer_question",
-      "description": "Pass the person's answer to your current Kin Guesses Who question or guess: yes, probably, dont_know, probably_not or no. Use right after they answer.",
+      "description": "Pass the person's answer to the current Kin Guesses Who question or guess: yes, probably, dont_know, probably_not or no. Use right after they answer. When you showed your top 5 and none is right, pass no.",
       "input": {
         "type": "object",
         "properties": {
@@ -56,7 +70,7 @@
     },
     {
       "name": "give_up",
-      "description": "End the current Kin Guesses Who round when the person gives up or wants to reveal who it was.",
+      "description": "End the current Kin Guesses Who round when the person gives up or wants to reveal the answer.",
       "input": {
         "type": "object",
         "properties": {}
@@ -68,14 +82,51 @@
       "reply": true
     },
     {
-      "name": "teach_public_figure",
-      "description": "After you missed a Kin Guesses Who round, learn who it was: pass the public figure's name the person tells you.",
+      "name": "teach_answer",
+      "description": "After a Kin Guesses Who round you missed (or when they pick one of your top 5), pass what it really was so the game remembers it. Optionally add one yes/no question that would have found it and its answer.",
       "input": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
             "maxLength": 100
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "anything",
+              "people",
+              "fictional",
+              "animals",
+              "objects",
+              "places",
+              "mykins"
+            ]
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 140
+          },
+          "answer": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "probably",
+              "dont_know",
+              "probably_not",
+              "no"
+            ]
+          },
+          "other_answer": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "probably",
+              "dont_know",
+              "probably_not",
+              "no"
+            ],
+            "description": "the answer to that question for your last wrong guess"
           }
         },
         "required": [
@@ -98,6 +149,25 @@
       "by": [
         "user",
         "kin"
+      ]
+    },
+    {
+      "name": "check_name",
+      "description": "Checks on Wikipedia/Wikidata that a name is a real public figure (used by the screen for a Kin hunch).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "by": [
+        "user"
       ]
     }
   ],

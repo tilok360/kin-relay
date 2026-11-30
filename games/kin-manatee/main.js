@@ -6,6 +6,7 @@
 // Two chats: the table chat (Kins read it and may talk in it) and OOC (people only, never shown to a Kin).
 const { spawn } = require("child_process");
 const crypto = require("crypto");
+const Auth = require("./kr-table-auth");
 const fs = require("fs");
 const Game = require("./screen/game.js");
 const Bots = require("./screen/bots.js");
@@ -114,8 +115,14 @@ async function loadKins() {
 }
 
 // ---------- sending ----------
+function hostKeyForAddr(addr) {
+  const bag = (T && T.members) || {};
+  for (const m of Object.values(bag)) if (m && m.addr === addr && m.status === "in" && Auth.isKey(m.key)) return m.key;
+  return cfg.pw; // invite key, used only for joinack / declined / welcome (before the guest has their own key)
+}
 function enqueue(addr, ev, key) {
   if (!okAddr(addr)) return;
+  if (key == null && cfg.mode === "host") key = hostKeyForAddr(addr);
   const q = (outq[addr] = outq[addr] || []);
   if (ev.t === "state") { const i = q.findIndex((x) => x.ev.t === "state"); if (i >= 0) q.splice(i, 1); } // only the newest state matters
   q.push({ ev, key: key || cfg.pw });
@@ -162,10 +169,12 @@ function verify(body) {
   let env = body;
   if (typeof env === "string") { try { env = JSON.parse(env); } catch { return null; } }
   if (!env || env.v !== 1 || typeof env.p !== "string" || typeof env.s !== "string" || env.p.length > 300000) return null;
-  const keys = [cfg.pw]; if (cfg.prevPw && now() < cfg.prevUntil) keys.push(cfg.prevPw);
-  if (!keys.some((k) => k && sameHex(hmac(k, env.p), env.s))) return null;
   let p; try { p = JSON.parse(env.p); } catch { return null; }
   if (!p || typeof p.nonce !== "string" || !/^[0-9a-f]{16}$/.test(String(p.from)) || !Array.isArray(p.events)) return null;
+  const keys = cfg.mode === "host"
+    ? Auth.keysForHost(cfg.pw, (from) => { const m = ((T && T.members) || {})[from]; return (m && m.status === "in" && m.key) || ""; }, p.from, p.events)
+    : Auth.keysForMember({ joined: !!cfg.joined, key: cfg.pw });
+  if (!Auth.signatureOk({ v: 1, p: env.p, s: env.s }, keys)) return null;
   if (Math.abs(now() - Number(p.ts)) > STALE_MS) return null;
   if (seenNonce[p.nonce]) return null;
   seenNonce[p.nonce] = now();
@@ -590,11 +599,18 @@ async function hostGot(p) {
       cfg.lastUse = now(); humanThisRun = true;
       if (T.solo) { enqueue(addr, { t: "declined" }); continue; } // a solo table takes no guests
       const k = ev.kin && ev.kin.id ? { id: clean(ev.kin.id, 80), name: clean(ev.kin.name, NAME_MAX) || "Kin" } : null;
-      if (m && m.status === "in") { m.addr = addr; if (k) m.kin = k; enqueue(addr, { t: "welcome", pub: publicView(), mine: mineFor(from), chat: chat.slice(-60), ooc: ooc.slice(-60) }); continue; } // still seated: send the table again
+      if (m && m.status === "in") {
+        if (m.addr && m.addr !== addr) continue; // do not move a seated player to a new address or re-issue their key there
+        if (k) m.kin = k;
+        if (!Auth.isKey(m.key)) m.key = Auth.newKey();
+        enqueue(m.addr || addr, { t: "welcome", key: m.key, pub: publicView(), mine: mineFor(from), chat: chat.slice(-60), ooc: ooc.slice(-60) }, cfg.pw);
+        continue;
+      } // still seated: send the table again, signed with the invite key so they can recover their personal key
       if (m && m.status === "left" && humans() < MAX_HUMANS) { // someone who left and has come back: no need to ask the host again
-        T.members[from] = { ...m, name: clean(ev.name, NAME_MAX) || m.name, addr, kin: k, status: "in", seen: now() };
+        const backKey = Auth.isKey(m.key) ? m.key : Auth.newKey();
+        T.members[from] = { ...m, name: clean(ev.name, NAME_MAX) || m.name, addr, kin: k, status: "in", seen: now(), key: backKey };
         addSeats(from, T.members[from].name, k);
-        enqueue(addr, { t: "welcome", pub: publicView(), mine: mineFor(from), chat: chat.slice(-60), ooc: ooc.slice(-60) });
+        enqueue(addr, { t: "welcome", key: backKey, pub: publicView(), mine: mineFor(from), chat: chat.slice(-60), ooc: ooc.slice(-60) }, cfg.pw);
         await dealerSay(`${T.members[from].name} is back at the table${k ? ` with ${k.name}` : ""}.`);
         await seatsChanged(); continue;
       }
@@ -635,7 +651,7 @@ async function memberGot(p) {
   for (const ev of p.events.slice(0, 60)) {
     if (!ev || typeof ev !== "object") continue;
     if (ev.t === "joinack") { if (!cfg.joined) { cfg.joinStage = "received"; note = "The host got your request. Waiting to be let in."; } }
-    else if (ev.t === "welcome") { cfg.joined = true; cfg.joinStage = "admitted"; cfg.pub = ev.pub || null; cfg.mine = safeMine(ev.mine); chat = (ev.chat || []).map(safeMsg).filter(Boolean); ooc = (ev.ooc || []).map(safeMsg).filter(Boolean); await saveChats(); note = "You're in. Grab a seat in the warm water."; }
+    else if (ev.t === "welcome") { const nk = String(ev.key || ""); if (Auth.isKey(nk)) cfg.pw = nk; cfg.joined = true; cfg.joinStage = "admitted"; cfg.pub = ev.pub || null; cfg.mine = safeMine(ev.mine); chat = (ev.chat || []).map(safeMsg).filter(Boolean); ooc = (ev.ooc || []).map(safeMsg).filter(Boolean); await saveChats(); note = "You're in. Grab a seat in the warm water."; }
     else if (ev.t === "state") { cfg.pub = ev.pub || null; cfg.mine = safeMine(ev.mine); }
     else if (ev.t === "chat" || ev.t === "ooc") {
       const m = safeMsg(ev.m); if (!m) continue;
@@ -671,7 +687,7 @@ async function memberGot(p) {
       const line = await kinChatLine(k, `${clean(ev.from, NAME_MAX)} just spoke to you in the table chat.`, true);
       if (line) addDraft(k, line, clean(ev.from, NAME_MAX));
     }
-    else if (ev.t === "rotate") { cfg.prevPw = cfg.pw; cfg.prevUntil = now() + 10 * 60000; const nk = String(ev.pw || ""); if (/^[0-9a-f]{64}$/.test(nk)) cfg.pw = nk; }
+    else if (ev.t === "rotate") { const nk = String(ev.key || ev.pw || ""); if (Auth.isKey(nk)) cfg.pw = nk; }
     else if (ev.t === "error") { note = clean(ev.text, 200); if (ev.lid) { pendingChat = pendingChat.filter((x) => x.lid !== ev.lid); pendingOoc = pendingOoc.filter((x) => x.lid !== ev.lid); } }
     else if (ev.t === "declined" || ev.t === "kicked" || ev.t === "closed") {
       if (ev.t !== "declined") await tellKins(true);
@@ -794,22 +810,20 @@ async function doCmd(c) {
     else {
       if (humans() >= MAX_HUMANS) { note = `The table is full (${MAX_HUMANS} people).`; return; }
       m.status = "in"; m.seen = now();
+      if (!Auth.isKey(m.key)) m.key = Auth.newKey();
       addSeats(id, m.name, m.kin);
-      enqueue(m.addr, { t: "welcome", pub: publicView(), mine: mineFor(id), chat: chat.slice(-60), ooc: ooc.slice(-60) });
+      enqueue(m.addr, { t: "welcome", key: m.key, pub: publicView(), mine: mineFor(id), chat: chat.slice(-60), ooc: ooc.slice(-60) }, cfg.pw);
       await dealerSay(`${m.name} joins the table${m.kin ? ` with ${m.kin.name}` : ""}.`);
       await seatsChanged();
     }
   }
   else if (t === "kick") {
     const id = String(c.member), m = T.members[id]; if (!m) return;
-    T.bans.push({ id, addr: m.addr, name: m.name }); T.seats = T.seats.filter((s) => s.owner !== id); delete T.members[id];
-    enqueue(m.addr, { t: "kicked" }); await flush(true);
-    const newPw = rid(32); // a fresh key; the removed person never gets it
-    for (const [, mm] of inMembers()) enqueue(mm.addr, { t: "rotate", pw: newPw }, cfg.pw);
-    await flush(true);
-    cfg.prevPw = cfg.pw; cfg.prevUntil = now() + 10 * 60000; cfg.pw = newPw;
+    T.bans.push({ id, addr: m.addr, name: m.name }); T.seats = T.seats.filter((s) => s.owner !== id);
+    enqueue(m.addr, { t: "kicked" }, m.key); await flush(true);
+    delete m.key; delete T.members[id]; // drop their key immediately; no grace period
     await dealerSay(`${m.name} was removed by the host.`); await seatsChanged();
-    note = `${m.name} removed. The invite code changed; share the new one.`;
+    note = `${m.name} removed. Their table key no longer works.`;
   }
   await saveTable();
 }

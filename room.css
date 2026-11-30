@@ -197,3 +197,24 @@ fieldset.fmt { border: 1px solid #ffffff22; border-radius: 12px; margin: 8px 0; 
 .kpsearch { width: 100%; box-sizing: border-box; margin: 6px 0; }
 .kptools { align-items: center; margin: 4px 0 8px; gap: 6px; }
 .kinpanel #kpList { max-height: 46vh; overflow: auto; }
+
+/* ----- relay lock and QR invites ----- */
+.lockbox { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.lockbox .keystate { margin-top: 0; }
+.invitebox { display: flex; gap: 16px; align-items: flex-start; margin-top: 14px; flex-wrap: wrap; }
+.qrcard { margin: 0; padding: 10px; background: #fff; border: 1px solid #ffd36b99; border-radius: 16px; box-shadow: 0 8px 24px #0006; flex: none; }
+.qrcard svg, .qrcard img { display: block; width: 148px; height: 148px; }
+.invitefields { flex: 1 1 220px; min-width: 0; }
+.invitefields input[readonly] { font-size: 13px; }
+.kr-invite-card { margin-top: 12px; padding: 12px; border-radius: 16px; background: linear-gradient(160deg, #241a44cc, #160f2bcc); border: 1px solid #ffffff22; color: inherit; }
+.kr-invite-card .invitebox { margin-top: 8px; }
+.kr-invite-card .choice { margin-top: 8px; }
+@media (max-width: 620px) { .qrcard svg, .qrcard img { width: 128px; height: 128px; } }
+
+/* Downloads */
+.downloads { text-align: left; }
+.downloads h2, .downloads h3 { text-align: center; }
+.dllist { list-style: none; padding: 0; margin: 0 0 28px; display: grid; gap: 14px; }
+.dllist li { display: grid; gap: 6px; padding: 14px 16px; border-radius: 14px; background: #22183a; border: 1px solid #3a2d5c; }
+.dllist small { color: var(--dim, #b9a9d8); line-height: 1.45; }
+.dllist .btn { justify-self: start; }

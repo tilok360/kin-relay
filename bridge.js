@@ -151,6 +151,45 @@
     closePanel();
   };
 
+  const J = window.KRJoin, QR = window.KRQR;
+  function pendingJoin() {
+    try {
+      const raw = sessionStorage.getItem("kr-pending-join");
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      if (!p || p.slug && p.slug !== slug) return null;
+      return p;
+    } catch { return null; }
+  }
+  function takePendingJoin() {
+    const p = pendingJoin();
+    if (p) try { sessionStorage.removeItem("kr-pending-join"); } catch {}
+    return p;
+  }
+  function inviteReply(req) {
+    if (!J || !QR || !req || !req.code) return { kr: "invite-card", id: req && req.id, link: "", svg: "" };
+    const lock = (req.includeKey && state && state.settings && J.accessCode(state.settings.relay)) || "";
+    const payload = J.buildPayload({ slug, code: req.code, k: lock || undefined });
+    if (!payload) return { kr: "invite-card", id: req.id, link: "", svg: "" };
+    const relay = (state && state.settings && state.settings.relay) || payload.table.relay || J.JOIN_HOME;
+    const base = J.isLanHttp(relay) ? relay : J.JOIN_HOME;
+    const link = J.formatLink(base, payload);
+    const room = (payload.table && payload.table.room) || "a table";
+    const alt = "QR code: invite to " + room + " on Kin Relay" + (payload.k ? ", including the lock code" : "");
+    const { svg } = QR.toSvg(link, { alt, scale: 6, quiet: 4 });
+    return { kr: "invite-card", id: req.id, link, svg, alt };
+  }
+  window.addEventListener("message", (e) => {
+    if (e.source !== frame.contentWindow) return;
+    const m = e.data;
+    if (!m || typeof m !== "object") return;
+    if (m.kr === "invite-card") { try { frame.contentWindow.postMessage(inviteReply(m), WEB ? "*" : ORIGIN); } catch {} }
+    if (m.kr === "want-join") {
+      const p = takePendingJoin();
+      if (p && p.code) { try { frame.contentWindow.postMessage({ kr: "join", code: p.code }, WEB ? "*" : ORIGIN); } catch {} }
+    }
+  });
+
   (async () => {
     state = await api("/api/state");
     const app = renderBar();
@@ -159,6 +198,9 @@
     if (!app || !app.screen) { $("title").textContent = "This game has no screen."; return; }
     if (WEB) await window.KR.openScreen(frame, slug); else frame.src = `${ORIGIN}/apps/${encodeURIComponent(slug)}/${app.screenFile}`;
     frame.focus();
+    // If the lobby stored a join code, send it once the screen has had a moment to draw.
+    const pending = pendingJoin();
+    if (pending && pending.code) setTimeout(() => { const p = takePendingJoin(); if (p && p.code) try { frame.contentWindow.postMessage({ kr: "join", code: p.code }, WEB ? "*" : ORIGIN); } catch {} }, 800);
     setInterval(async () => { if (document.hidden) return; try { const s = await api("/api/state"); const changed = s.relay !== state.relay; state = s; if (changed) renderBar(); } catch {} }, 6000);
   })();
 })();

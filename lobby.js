@@ -24,7 +24,7 @@
 
   document.body.classList.toggle("web", WEB);
   // ---------- views ----------
-  const VIEWS = ["welcome", "games", "characters", "settings"];
+  const VIEWS = ["welcome", "games", "characters", "settings", "downloads"];
   function route() {
     let v = location.hash.slice(1);
     if (!VIEWS.includes(v)) v = state && !state.settings.welcomeDone ? "welcome" : "games";
@@ -366,6 +366,121 @@
       row.append(lab, line, res); box.append(row);
     }
   }
+
+  const J = window.KRJoin, QR = window.KRQR;
+  const copyText = async (text, okMsg) => {
+    try { await navigator.clipboard.writeText(text); toast(okMsg || "Copied."); }
+    catch { toast("Could not copy. Select the text and copy it yourself."); }
+  };
+  function fillQr(box, text, alt) {
+    if (!box) return;
+    box.replaceChildren();
+    if (!text || !QR) return;
+    const { el } = QR.svgElement(text, { alt: alt || "QR code", scale: 6, quiet: 4 });
+    if (el) box.append(el);
+  }
+  function shareRelayLink() {
+    const urls = state.shareRelays || [];
+    return urls[0] || "";
+  }
+  function renderLock() {
+    const box = $("relayLock"); if (!box) return;
+    box.hidden = !state.ownRelay;
+    if (!state.ownRelay) return;
+    const locked = !!state.ownRelayLocked;
+    $("lockOpen").hidden = locked;
+    $("lockOn").hidden = !locked;
+    const st = $("lockState"); st.replaceChildren();
+    if (locked) {
+      st.append(el("span", "dot on"), el("span", null, "This relay is locked. Only people with the code can use it."));
+      $("lockCode").value = state.ownRelayCode || "";
+      $("lockCode").type = "password";
+      if ($("showLock")) { $("showLock").textContent = "Show"; $("showLock").setAttribute("aria-pressed", "false"); }
+    } else {
+      st.append(el("span", "dot"), el("span", null, "This relay is open. Anyone with the address can use it."));
+    }
+    const link = shareRelayLink();
+    $("relayInvite").hidden = !link;
+    if (link) {
+      $("relayShareLink").value = link;
+      const lockedHint = locked ? " If the relay is locked, this link already includes the code." : "";
+      $("relayShareHint").textContent = "Friends can scan the QR or paste the link into Settings → Relay address." + lockedHint;
+      fillQr($("relayQr"), link, locked ? "QR code: invite to this locked Kin Relay" : "QR code: invite to this Kin Relay");
+    }
+  }
+  function askText(title, body, opts) {
+    return new Promise((resolve) => {
+      const o = opts || {};
+      const nodes = [];
+      if (body) nodes.push(el("p", null, body));
+      if (o.hint) nodes.push(el("p", "hint", o.hint));
+      let inp = null;
+      if (o.field) {
+        const lab = el("label", null, o.label || "Code"); lab.htmlFor = "krAskField";
+        inp = el("input"); inp.id = "krAskField"; inp.type = o.password ? "password" : "text";
+        inp.autocomplete = "off"; inp.spellcheck = false; inp.value = o.value || ""; inp.placeholder = o.placeholder || "";
+        inp.maxLength = o.maxLength || 64;
+        nodes.push(lab, inp);
+      }
+      dialog(title, nodes, [
+        ["Cancel", () => resolve(null)],
+        [o.okText || "OK", () => resolve(o.field ? (inp.value || "") : true), "primary"],
+      ]);
+      if (inp) setTimeout(() => inp.focus(), 30);
+    });
+  }
+  async function applyJoin(p) {
+    if (!J || !p) return false;
+    let relay = J.relayForPayload(p);
+    if (!relay) { toast("That invite is missing a relay address. Ask the host for a new link."); return false; }
+    const check = await J.probeRelay(relay);
+    if (check.needsCode) {
+      const typed = await askText("This relay is locked", J.NEEDS_CODE, { field: true, label: "Access code", placeholder: "The code the host gave you", okText: "Continue", password: true });
+      if (typed == null) return false;
+      const code = J.cleanRelayCode(typed);
+      if (!code) { toast("That code doesn't look right."); return false; }
+      relay = J.withAccessCode(relay, code);
+      const again = await J.probeRelay(relay);
+      if (again.wrongCode || again.needsCode) { msg("relayMsg", again.error || J.WRONG_CODE, false); toast(again.error || J.WRONG_CODE); return false; }
+    } else if (check.wrongCode) {
+      msg("relayMsg", check.error || J.WRONG_CODE, false); toast(check.error || J.WRONG_CODE); return false;
+    } else if (!check.ok && check.error) {
+      toast(check.error);
+    }
+    const r = await api("/api/settings", { relay, welcomeDone: true });
+    if (!r.ok) { msg("relayMsg", r.error, false); return false; }
+    state = r.state; renderSettings(true);
+    try { sessionStorage.setItem("kr-pending-join", JSON.stringify({ slug: p.g, code: p.c })); } catch {}
+    toast("Opening the table you were invited to…");
+    location.href = playUrl(p.g);
+    return true;
+  }
+  async function consumeJoinHash() {
+    if (!J) return false;
+    const p = J.parseJoinInput(location.href);
+    if (!p) return false;
+    try { history.replaceState(null, "", location.pathname + location.search); } catch { location.hash = ""; }
+    return applyJoin(p);
+  }
+  async function promptRelayCode(addr) {
+    if (!J) return addr;
+    let url = addr.trim();
+    const asJoin = J.parseJoinInput(url);
+    if (asJoin) { await applyJoin(asJoin); return null; }
+    let check;
+    try { check = await J.probeRelay(url); } catch { return url; }
+    if (check.needsCode) {
+      const typed = await askText("This relay is locked", J.NEEDS_CODE, { field: true, label: "Access code", placeholder: "The code the host gave you", okText: "Save", password: true });
+      if (typed == null) return null;
+      const code = J.cleanRelayCode(typed);
+      if (!code) { toast("That code doesn't look right."); return null; }
+      url = J.withAccessCode(url, code);
+      check = await J.probeRelay(url);
+    }
+    if (check && check.wrongCode) { msg("relayMsg", check.error || J.WRONG_CODE, false); return null; }
+    return url;
+  }
+
   function renderSettings(full) {
     const s = state.settings;
     $("dataFolder").textContent = state.dataFolder;
@@ -382,11 +497,21 @@
       ? "Saved only on this device, encrypted by Windows for your account. It's never put in a game, a file you share or a message to another player."
       : "Saved only on this device, in your data folder, readable only by your account. It's never put in a game, a file you share or a message to another player.";
     if (full) { $("relay").value = s.relay || ""; $("myName").value = s.name || ""; }
+    if ($("apiVersion")) $("apiVersion").value = s.apiVersion === "v2" ? "v2" : "v1";
+    if ($("apiVersion") && $("apiHealthMsg") && !$("apiHealthMsg").dataset.held) {
+      $("apiHealthMsg").textContent = s.apiVersion === "v2"
+        ? "API v2 is not published yet. Switch back to v1 to talk to your Kins."
+        : "Using the current public API (v1).";
+    }
     for (const r of document.querySelectorAll('input[name="askStyle"]')) r.checked = r.value === (s.askStyle || "chat");
     $("ownRelay").checked = !!state.ownRelay;
     const own = $("ownRelayAddr");
     own.hidden = !state.ownRelay;
-    if (state.ownRelay) own.textContent = "Share with friends on your network: " + (state.lan.length ? state.lan.map((ip) => `http://${ip}:${s.ownRelayPort}/`).join("  or  ") : `http://localhost:${s.ownRelayPort}/`);
+    if (state.ownRelay) {
+      const urls = state.shareRelays && state.shareRelays.length ? state.shareRelays : (state.lan.length ? state.lan.map((ip) => `http://${ip}:${s.ownRelayPort}/`) : [`http://localhost:${s.ownRelayPort}/`]);
+      own.textContent = "Share with friends on your network: " + urls.join("  or  ");
+    }
+    renderLock();
     const st = state.relay, dot = $("relayDot");
     dot.className = "dot " + (st === "online" ? "on" : st === "error" ? "err" : st === "off" ? "" : "warn");
     $("relayTxt").textContent = st === "online" ? "Relay connected" : st === "error" ? "Relay problem" : st === "off" ? "No relay" : "Relay connecting";
@@ -404,7 +529,7 @@
     $("wStepKin").querySelector(".num").textContent = s.kins.length ? "✓" : "2";
   }
   function renderAll(full) { renderGames(); renderChars(); renderSettings(full); }
-  async function load(full) { state = await api("/api/state"); renderAll(full); route(); }
+  async function load(full) { state = await api("/api/state"); renderAll(full); if (!(await consumeJoinHash())) route(); }
 
   $("showKey").onclick = () => {
     const shown = $("apiKey").type === "text";
@@ -426,16 +551,66 @@
   };
   $("clearKey").onclick = () => dialog("Remove your API key?", [el("p", null, "Kin play stops until you add a key again. Solo games keep working.")], [["Cancel", null], ["Remove", async () => { const r = await api("/api/key", { clear: true }); state = r.state; renderSettings(); msg("keyMsg", r.message, true); }, "primary"]]);
   $("myName").onchange = async () => { const r = await api("/api/settings", { name: $("myName").value }); state = r.state; renderSettings(); toast("Name saved."); };
+  if ($("apiVersion")) $("apiVersion").onchange = async () => {
+    const v = $("apiVersion").value === "v2" ? "v2" : "v1";
+    const r = await api("/api/settings", { apiVersion: v });
+    if (r.state) state = r.state;
+    if ($("apiHealthMsg")) { delete $("apiHealthMsg").dataset.held; }
+    renderSettings();
+    toast(v === "v2" ? "Saved. API v2 is not published yet — switch back to v1 to talk to your Kins." : "Saved. Using the current public API (v1).");
+  };
+  if ($("checkApiHealth")) $("checkApiHealth").onclick = async () => {
+    const box = $("apiHealthMsg");
+    if (box) { box.textContent = "Checking Kindroid's API…"; box.dataset.held = "1"; }
+    const r = await api("/api/api-health", { apiKey: $("apiKey").value.trim() });
+    if (box) {
+      box.textContent = (r.ok ? "✓ " : "✕ ") + (r.message || "No reply.");
+      box.dataset.held = "1";
+    }
+    if (r.changed) toast("Kindroid's API looks changed. " + (r.message || ""));
+  };
   for (const r of document.querySelectorAll('input[name="askStyle"]')) r.onchange = async () => {
     if (r.value === "quiet" && !state.settings.kins.some((k) => k.share_code)) toast("Add a share code to your Kin on Characters for quiet asking. Until then, asks go to your chat.");
     const x = await api("/api/settings", { askStyle: r.value }); state = x.state; renderSettings();
   };
   $("saveRelay").onclick = async () => {
-    const r = await api("/api/settings", { relay: $("relay").value });
+    const typed = $("relay").value;
+    if (!typed.trim()) {
+      const r = await api("/api/settings", { relay: "" });
+      if (!r.ok) return msg("relayMsg", r.error, false);
+      state = r.state; renderSettings(true); msg("relayMsg", "Relay turned off.", true);
+      return;
+    }
+    const addr = await promptRelayCode(typed);
+    if (addr == null) return;
+    const r = await api("/api/settings", { relay: addr });
     if (!r.ok) return msg("relayMsg", r.error, false);
-    state = r.state; renderSettings(true); msg("relayMsg", $("relay").value ? "Saved. Connecting…" : "Relay turned off.", true);
+    state = r.state; $("relay").value = addr; renderSettings(true);
+    msg("relayMsg", addr ? "Saved. Connecting…" : "Relay turned off.", true);
     setTimeout(load, 2500);
   };
+  async function lockRelay(change) {
+    const title = change ? "Change the lock code" : "Lock my relay with a code";
+    const body = change
+      ? "People already using the old code will need the new one."
+      : "Only people with this code can use your relay. You can make one or type your own.";
+    const typed = await askText(title, body, { field: true, label: "Lock code (leave blank to have Kin Relay make one)", placeholder: "Leave blank to make a code", okText: change ? "Change code" : "Lock relay" });
+    if (typed == null) return;
+    const r = await api("/api/own-relay", { lock: true, generate: !String(typed).trim(), code: String(typed).trim() });
+    if (!r.ok) return msg("relayMsg", r.error || "Couldn't lock the relay.", false);
+    state = r.state; renderSettings(true);
+    msg("relayMsg", change ? "Lock code changed." : "Relay locked. Share the new address (it includes the code).", true);
+    setTimeout(load, 2500);
+  }
+  if ($("lockRelay")) $("lockRelay").onclick = () => lockRelay(false);
+  if ($("changeLock")) $("changeLock").onclick = () => lockRelay(true);
+  if ($("unlockRelay")) $("unlockRelay").onclick = () => dialog("Unlock this relay?", [el("p", null, "Anyone with the address can use the relay until you lock it again.")], [["Cancel", null], ["Unlock", async () => { const r = await api("/api/own-relay", { unlock: true }); if (r.state) { state = r.state; renderSettings(true); msg("relayMsg", "Relay unlocked.", true); setTimeout(load, 2500); } }, "primary"]]);
+  if ($("showLock")) $("showLock").onclick = () => {
+    const shown = $("lockCode").type === "text";
+    $("lockCode").type = shown ? "password" : "text"; $("showLock").textContent = shown ? "Show" : "Hide"; $("showLock").setAttribute("aria-pressed", String(!shown));
+  };
+  if ($("copyLock")) $("copyLock").onclick = () => copyText($("lockCode").value, "Lock code copied.");
+  if ($("copyRelayLink")) $("copyRelayLink").onclick = () => copyText($("relayShareLink").value, "Invite link copied.");
   $("ownRelay").onchange = async () => {
     const r = await api("/api/own-relay", { on: $("ownRelay").checked }); state = r.state; renderSettings(true);
     msg("relayMsg", state.ownRelay ? "Relay running on this device." : "Relay on this device stopped.", true);
