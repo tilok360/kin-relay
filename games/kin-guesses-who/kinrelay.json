@@ -1,12 +1,9 @@
 {
  "level": "full",
  "tested": [
-  "Solo rounds in every category on the screen (no Kin request)",
-  "Kin mode with Big moments (3 Kin lines a round)",
-  "Chat play through main.js with a fake kin CLI (no Kin asks)",
-  "Teaching a new answer, My Kins form, memory export/import"
+  "A round starts, your Kin asks questions, answers go back to it"
  ],
  "limits": [
-  "Checking a new famous-person name on Wikipedia/Wikidata needs internet (not checked against the live sites in testing)."
+  "Checking a guess on Wikipedia/Wikidata needs internet (not checked against the live sites in testing)."
  ]
 }
