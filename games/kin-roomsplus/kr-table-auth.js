@@ -1,5 +1,5 @@
 // Per-guest signing keys for Kin Relay tables and rooms.
-// The invite key (inside a TABLE- / ROOM- code) may only authorize a join request.
+// The invite key (inside a TABLE- / ROOM- code) may only authorize a join request and the pre-admit handshake (RoomsPlus rulesack).
 // After the host admits a guest, the host issues that guest their own key.
 // Every later chat or move must be signed with that guest's key; the host checks it
 // against the claimed `from` id. Removing a guest drops their key immediately
@@ -25,12 +25,20 @@ function isJoinOnly(events) {
   return evs.length > 0 && evs.every((e) => e && e.t === "join");
 }
 
+// Pre-admit handshake: a join, or RoomsPlus "I reviewed the rules" (rulesack).
+// Chat and moves are never in this set, so the invite key cannot spoof them.
+const PRE_ADMIT = new Set(["join", "rulesack"]);
+function isJoinHandshake(events) {
+  const evs = Array.isArray(events) ? events : [];
+  return evs.length > 0 && evs.every((e) => e && PRE_ADMIT.has(e.t));
+}
+
 // Keys the host will accept for a delivery claimed to be from `from`.
 // memberKey(from) is that admitted guest's personal key, or a falsy value if they are not admitted.
 function keysForHost(joinKey, memberKey, from, events) {
   const mk = typeof memberKey === "function" ? memberKey(from) : "";
   if (isKey(mk)) return [mk]; // admitted: invite key must not validate chat or moves
-  if (isJoinOnly(events) && isKey(joinKey)) return [joinKey];
+  if (isJoinHandshake(events) && isKey(joinKey)) return [joinKey];
   return [];
 }
 
@@ -61,4 +69,4 @@ function parseEnvelope(body) {
   return { env, p };
 }
 
-module.exports = { hmac, sameHex, isKey, newKey, isJoinOnly, keysForHost, keysForMember, signatureOk, sign, parseEnvelope };
+module.exports = { hmac, sameHex, isKey, newKey, isJoinOnly, isJoinHandshake, keysForHost, keysForMember, signatureOk, sign, parseEnvelope };

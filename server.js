@@ -22,7 +22,7 @@ const I = require("./lib/installer");
 const IO = require("./public/chario.js");
 const J = require("./public/join.js");
 
-const VERSION = "1.3.2";
+const VERSION = "1.3.3";
 if (KD.Api && KD.Api.syncFromSettings) KD.Api.syncFromSettings(S.settings());
 // Games you add go to APPS_DIR: the games/ folder next to this file when run from the zip, or your data folder in the
 // Windows app (its program folder is replaced on every update). Games that come with the Windows app are read from

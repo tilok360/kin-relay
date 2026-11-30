@@ -41,6 +41,12 @@ ok("a join signed with the invite key is accepted before admission",
 ok("a chat line signed with the invite key is refused before admission",
   !hostAccepts(envelope("aaaaaaaaaaaaaaaa", [{ t: "say", text: "hi" }], joinKey), {}));
 
+ok("a RoomsPlus rulesack signed with the invite key is accepted before admission",
+  hostAccepts(envelope("aaaaaaaaaaaaaaaa", [{ t: "rulesack", rulesHash: "ab" }], joinKey), {}));
+
+ok("a mixed rulesack+chat package signed with the invite key is refused",
+  !hostAccepts(envelope("aaaaaaaaaaaaaaaa", [{ t: "rulesack" }, { t: "say", text: "hi" }], joinKey), {}));
+
 ok("a move signed with the invite key is refused before admission",
   !hostAccepts(envelope("aaaaaaaaaaaaaaaa", [{ t: "act", type: "call" }], joinKey), {}));
 
@@ -59,6 +65,9 @@ ok("spoofing an admitted from-id with someone else's guest key is refused",
 
 ok("an admitted guest cannot fall back to the invite key for chat",
   !hostAccepts(envelope("aaaaaaaaaaaaaaaa", [{ t: "say", text: "hi" }], joinKey), admitted));
+
+ok("an admitted guest cannot fall back to the invite key for rulesack",
+  !hostAccepts(envelope("aaaaaaaaaaaaaaaa", [{ t: "rulesack" }], joinKey), admitted));
 
 // kick: drop key immediately, no grace
 const afterKick = {};
