@@ -1,7 +1,8 @@
 KIN RELAY
 =========
 Play your Kindroid games on your own PC, add any Kindroid app by dragging it in, and host tables for friends.
-No Kindroid Apps credits are used by anything in this folder.        Made by tilok360. Play chips only.
+No Kindroid Apps credits (the pool for building and running apps inside Kindroid) are used by anything in this folder.
+Playing with a Kin still needs a Kindroid subscription and uses Kindroid's public API; see "About credits" in README.md.        Made by tilok360. Play chips only.
 
 GET IT (WINDOWS, EASIEST)
    1) Download Kin-Relay-Setup.exe:
@@ -48,8 +49,11 @@ PICKING A KIN INSIDE A GAME
    Every game gets all your saved Kins. Where a game asks you to pick a Kin, every saved Kin is listed with a
    picture, and a search box appears when you have more than 8. The "Kins" button at the top of a game narrows
    which Kins that game gets (leave all unticked to give it all of them). A Kin answers through your own Kindroid
-   API key as a normal Kin message, not Kindroid Apps credits. Kin Relay can't see whether Kindroid counts API
-   messages against your account, so check your account after a first session.
+   API key as a normal Kin message, not Kindroid Apps credits. Kindroid's docs (30 Nov 2026) treat Apps credits
+   as a separate pool for building and running apps inside Kindroid, and do not document a per-message Apps-credit
+   charge for API calls. Subscribers are described as having unlimited access to the flagship models (10 API
+   requests per 30 seconds). Kin Relay can't see your account, so check it after a first session. Voice and
+   selfies are not available here (no public API endpoint), so those credits are not used.
 
 TABLE CHAT
    At a Hold'em, Casino or Kin-manatee table and in kin-roomsPlus rooms, anyone's chat line can get a reply from a Kin. Whoever you speak to (@Name, or
@@ -173,10 +177,11 @@ TROUBLESHOOTING
    - Kin Relay uses ports 47900 to 47910 on this PC only (127.0.0.1); nothing outside this PC can open it.
 
 WHAT ISN'T KNOWN FOR SURE
-   - Whether Kindroid counts API messages against anything: as far as is known they're normal messages on your plan,
-     not Apps credits. Watch your account after a first session to be sure.
-   - Kindroid's terms for using its API from tools like this: the API is public and documented for kn_ keys, but read
-     Kindroid's current terms yourself.
+   - Whether Kindroid ever counts API messages against a hidden quota: their public docs describe subscriber chat as
+     unlimited (rate-limited) and do not charge Apps credits for kn_ API calls, but Kin Relay can't see your account.
+     Watch it after a first session to be sure.
+   - Kindroid's terms for using its API from tools like this: the API is public and documented for kn_ keys, but the
+     terms do not spell out third-party tools in detail. Read Kindroid's current terms yourself.
    - Tables between Kin Relay and copies inside Kindroid don't mix: everyone at a table plays in Kin Relay.
 
 Kin Relay is a fan-made tool. It isn't made by or connected to Kindroid. All art in it is original.
