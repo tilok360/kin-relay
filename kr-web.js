@@ -401,20 +401,28 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
     return Object.assign({ ok: true, state: await stateOut() }, res);
   }
   async function installGame(blob, name, replace) {
-    if (blob.size > I.LIMITS.download) return { ok: false, error: "That file is too big (over 25 MB)." };
+    if (blob.size > I.LIMITS.upload) return { ok: false, error: "That file is too big (over 100 MB)." };
     try {
       scratch.files.clear();
       const buf = Buffer.from(await blob.arrayBuffer());
       const r = I.install(buf, "/games", { replace: true, fileName: name });
-      const existing = apps.get(r.slug);
-      if (existing && !replace) return { ok: false, conflict: true, slug: r.slug, name: r.name };
-      if (existing && existing.builtin) return { ok: false, error: "A game that comes with Kin Relay already has that name. Rename the game's folder name and try again." };
-      const files = {}, pre = "/games/" + r.slug + "/";
-      for (const [k, v] of scratch.files) if (k.startsWith(pre)) files[k.slice(pre.length)] = v.buffer.slice(v.byteOffset, v.byteOffset + v.length);
-      const manifest = JSON.parse(dec.decode(files["kin.json"])); delete files["kinrelay-added.json"];
-      const rec = { slug: r.slug, manifest, files, report: r.report, added: new Date().toISOString() };
-      await idb("apps", "readwrite", (s) => s.put(rec, r.slug)); scratch.files.clear();
-      if (runners.has(r.slug)) { runners.get(r.slug).stop(); runners.delete(r.slug); }
+      const list = r.programs || [r];
+      // nothing existing is replaced until the person says so
+      for (const g of list) { const existing = apps.get(g.slug); if (existing && existing.builtin) { scratch.files.clear(); return { ok: false, error: "A game that comes with Kin Relay already has that name. Rename the game's folder name and try again." }; } }
+      if (!replace) { const g = list.find((x) => apps.get(x.slug)); if (g) { scratch.files.clear(); return { ok: false, conflict: true, slug: g.slug, name: g.name }; } }
+      for (const g of list) {
+        const files = {}, pre = "/games/" + g.slug + "/";
+        for (const [k, v] of scratch.files) if (k.startsWith(pre)) files[k.slice(pre.length)] = v.buffer.slice(v.byteOffset, v.byteOffset + v.length);
+        const manifest = JSON.parse(dec.decode(files["kin.json"])); delete files["kinrelay-added.json"];
+        const rec = { slug: g.slug, manifest, files, report: g.report, added: new Date().toISOString() };
+        await idb("apps", "readwrite", (s) => s.put(rec, g.slug));
+        if (runners.has(g.slug)) { runners.get(g.slug).stop(); runners.delete(g.slug); }
+        // a Kindroid backup's saved data: copied in, never over what's already here
+        for (const f of g.dataFiles || []) {
+          try { const rel = safePath(f.path); if (!rel) throw 0; if (await filesGet(g.slug, rel)) g.data.kept++; else { await filesPut(g.slug, rel, f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.length)); g.data.imported++; } } catch { g.data.failed++; }
+        }
+      }
+      scratch.files.clear();
       await loadApps(); await refreshLinks();
       return { ok: true, game: r, state: await stateOut() };
     } catch (e) { scratch.files.clear(); return { ok: false, error: e && e.install ? e.message : "That file couldn't be added: " + (e && e.message ? e.message : "unknown error") }; }

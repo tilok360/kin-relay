@@ -81,16 +81,26 @@
   // ---------- adding a game ----------
   async function addFile(file, replace) {
     if (!file) return;
-    if (file.size > 25 * 1024 * 1024) return toast("That file is too big (over 25 MB).");
+    if (file.size > 100 * 1024 * 1024) return toast("That file is too big (over 100 MB).");
     toast("Adding " + file.name + "…");
     const r = await (await fetch("/api/install", { method: "POST", headers: { "x-room-token": TOKEN, "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name), "x-replace": replace ? "1" : "0" }, body: file })).json();
     if (r.conflict) return dialog(r.name + " is already here", [el("p", null, "Replace it with the one you dropped? Your saves for it are kept.")], [["Keep the old one", null], ["Replace it", () => addFile(file, true), "primary"]]);
     if (!r.ok) return dialog("Couldn't add that file", [el("p", null, r.error)], [["OK", null, "primary"]]);
     state = r.state; renderGames();
     if (location.hash !== "#games") location.hash = "#games";
-    const gm = r.game, nodes = [el("p", null, `Added (${gm.files} files). Nothing in it was run.`), ...reportNodes(gm.report)];
-    if (gm.skipped && gm.skipped.length) nodes.push(...list("Left out", gm.skipped.slice(0, 12)));
-    dialog(gm.name + " is ready", nodes, [["Done", null], ["Play now", () => { location.href = playUrl(gm.slug); }, "primary"]]);
+    const gm = r.game, progs = gm.programs && gm.programs.length > 1 ? gm.programs : [gm];
+    const nodes = [el("p", null, gm.backup ? `Added from your Kindroid backup${progs.length > 1 ? " (" + progs.length + " apps)" : ""}. Nothing in it was run.` : `Added (${gm.files} files). Nothing in it was run.`)];
+    for (const g of progs) {
+      if (progs.length > 1) nodes.push(el("h4", null, g.name));
+      if (g.data) nodes.push(el("p", null, g.data.found ? `Saved data: ${g.data.imported} file${g.data.imported === 1 ? "" : "s"} brought over` + (g.data.kept ? `; ${g.data.kept} already on this ${/Android|iPhone|iPad/.test(navigator.userAgent) ? "device" : "device"} kept as they are (not overwritten)` : "") + (g.data.failed ? `; ${g.data.failed} couldn't be copied` : "") + "." : "The backup had no saved data for it."));
+      nodes.push(...reportNodes(g.report));
+      if (g.skipped && g.skipped.length) nodes.push(...list("Left out", g.skipped.slice(0, 12)));
+      if (g.data && g.data.leftOut && g.data.leftOut.length) nodes.push(...list("Saved data left out", g.data.leftOut));
+    }
+    for (const f of gm.failed || []) nodes.push(el("p", null, `Couldn't add ${f.name}: ${f.error}`));
+    const btns = [["Done", null]];
+    for (const g of progs.slice(0, 3)) btns.push([progs.length > 1 ? "Play " + g.name : "Play now", () => { location.href = playUrl(g.slug); }, "primary"]);
+    dialog(progs.length > 1 ? progs.length + " apps are ready" : gm.name + " is ready", nodes, btns);
   }
   $("addGame").onclick = () => $("pickFile").click();
   $("dropzone").onclick = () => $("pickFile").click();
