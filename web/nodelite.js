@@ -150,7 +150,7 @@
 
   // ---------- zlib: a small inflate, so .gz and .zip files open without any library ----------
   function inflate(src, start, maxOut) {
-    let pos = start, bitBuf = 0, bitCnt = 0, out = new Uint8Array(Math.max(1024, src.length * 4)), o = 0;
+    let pos = start, bitBuf = 0, bitCnt = 0, out = new Uint8Array(Math.max(1024, Math.min(src.length * 4, maxOut + 1))), o = 0;
     const need = (n) => { if (o + n > out.length) { if (o + n > maxOut) throw new Error("maxOutputLength"); const bigger = new Uint8Array(Math.min(maxOut + 1, Math.max(out.length * 2, o + n))); bigger.set(out); out = bigger; } };
     const bits = (n) => { while (bitCnt < n) { if (pos >= src.length) throw new Error("unexpected end"); bitBuf |= src[pos++] << bitCnt; bitCnt += 8; } const v = bitBuf & ((1 << n) - 1); bitBuf >>>= n; bitCnt -= n; return v; };
     const build = (lengths) => { const count = new Uint16Array(16), offs = new Uint16Array(16), sym = new Uint16Array(lengths.length); for (const l of lengths) count[l]++; count[0] = 0; for (let i = 1; i < 16; i++) offs[i] = offs[i - 1] + count[i - 1]; for (let i = 0; i < lengths.length; i++) if (lengths[i]) sym[offs[lengths[i]]++] = i; return { count, sym }; };
@@ -186,6 +186,12 @@
     return { data: out.subarray(0, o), end: pos };
   }
   const zlib = {
+    // zlib-wrapped data (what a git pack holds). With { info: true } it says how many bytes it used, as Node does.
+    inflateSync: (buf, opt) => {
+      if (buf.length < 6 || (buf[0] & 0x0f) !== 8 || ((buf[0] << 8) | buf[1]) % 31) throw new Error("incorrect header check");
+      const r = inflate(buf, 2 + ((buf[1] & 0x20) ? 4 : 0), (opt && opt.maxOutputLength) || 1 << 30), data = Buffer.from(r.data);
+      return opt && opt.info ? { buffer: data, engine: { bytesWritten: r.end + 4 } } : data;
+    },
     inflateRawSync: (buf, opt) => Buffer.from(inflate(buf, 0, (opt && opt.maxOutputLength) || 1 << 30).data),
     gunzipSync: (buf, opt) => {
       if (buf[0] !== 0x1f || buf[1] !== 0x8b) throw new Error("not gzip");

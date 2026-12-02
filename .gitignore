@@ -32,3 +32,5 @@ games/*/tools/out/
 __pycache__/
 # a user's own app download used by the Kin Garden tests (point KIN_GARDEN_GZ at it); not ours to publish
 dev/fixtures/kin-garden.gz
+# a user's own Kindroid backup/export (programs.json + code/ + data/) used by the backup-import tests (point KIN_RISK_EXPORT at it); not ours to publish
+dev/fixtures/risk-export.gz

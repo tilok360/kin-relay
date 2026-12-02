@@ -63,7 +63,13 @@ TABLE CHAT
    owner's PC. If a Kin can't answer (no key, wrong key, offline) the chat says so. OOC is people only. Your name at
    tables comes from Settings, or from the persona in your Kindroid export when you import it.
 
-APPS THAT COME WITH KIN RELAY (1.3.4)
+ADDING A KINDROID BACKUP (1.3.5)
+   Add a game accepts the file from an app's "Get its code" (.gz, .tgz, .tar or .zip with kin.json in it) and also a
+   Kindroid backup/export (programs.json, code/<app>.tar.gz, data/<app>/...). Each app in a backup is added from its
+   code archive (or its .bundle if the archive is missing), nothing in it is run, and its saved data (saves, records,
+   preferences, cached media) is copied in without overwriting anything already on this device.
+
+APPS THAT COME WITH KIN RELAY (1.3.5)
    Works fully: Kin Hold'em, Kin Casino, Cards Against Kin-manatee, Kin Games (Table & Arcade, Board & Cards),
    Kin Battleship, Chess Clash, Milo the Mind Reader, Kin Backup, Kin Workshop, Vignette Prompt Workshop and
    Vignette Prompt Partner.

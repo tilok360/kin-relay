@@ -17,6 +17,9 @@ Pick your device. Every link always points at the newest version.
 | **iPhone / iPad** | **[Open Kin Relay in Safari](https://tilok360.github.io/kin-relay/)** | Free web app, add it to your Home Screen |
 | Checksums | [SHA256SUMS.txt](https://github.com/tilok360/kin-relay/releases/latest/download/SHA256SUMS.txt) | |
 
+### Adding your own Kindroid apps
+Drop the file from an app's **Get its code**, or a whole Kindroid backup/export (it holds `programs.json`, `code/` and `data/`). Backups add every app in them and bring their saves over without overwriting anything you already have here.
+
 ### Windows
 1. Double-click **Kin-Relay-Setup.exe**.
 2. Windows may show **"Windows protected your PC"**. Kin Relay is free and isn't code-signed (a signing certificate costs money every year), so Windows doesn't recognise it yet. Click **More info**, then **Run anyway**.

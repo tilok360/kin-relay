@@ -22,7 +22,7 @@ const I = require("./lib/installer");
 const IO = require("./public/chario.js");
 const J = require("./public/join.js");
 
-const VERSION = "1.3.4";
+const VERSION = "1.3.5";
 if (KD.Api && KD.Api.syncFromSettings) KD.Api.syncFromSettings(S.settings());
 // Games you add go to APPS_DIR: the games/ folder next to this file when run from the zip, or your data folder in the
 // Windows app (its program folder is replaced on every update). Games that come with the Windows app are read from
@@ -208,7 +208,7 @@ async function chatOf(kinId, slug, days) {
 
 // ---------- HTTP ----------
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".woff2": "font/woff2", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8" };
-function json(res, status, obj) { res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); }
+function json(res, status, obj) { const body = JSON.stringify(obj); res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(body); }
 function sendFile(res, file, extraHeaders) {
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("Not found"); }
@@ -523,17 +523,23 @@ function imgType(b) {
 // A dropped "Get its code" download: unpacked into games/<name> without running anything in it.
 function installRoute(req, res) {
   const chunks = []; let n = 0, tooBig = false;
-  req.on("data", (c) => { n += c.length; if (n > I.LIMITS.download) tooBig = true; else chunks.push(c); });
+  req.on("data", (c) => { n += c.length; if (n > I.LIMITS.upload) tooBig = true; else chunks.push(c); });
   req.on("end", () => {
-    if (tooBig) return json(res, 200, { ok: false, error: "That file is too big (over 25 MB)." });
+    if (tooBig) return json(res, 200, { ok: false, error: "That file is too big (over 100 MB)." });
     try {
       const name = decodeURIComponent(String(req.headers["x-file-name"] || "")).slice(0, 200);
       const r = I.install(Buffer.concat(chunks), APPS_DIR, { replace: req.headers["x-replace"] === "1", fileName: name });
       if (r.conflict) return json(res, 200, { ok: false, conflict: true, slug: r.slug, name: r.name });
-      if (runners.has(r.slug)) { runners.get(r.slug).stop(); runners.delete(r.slug); }
+      for (const g of r.programs || [r]) {
+        if (runners.has(g.slug)) { runners.get(g.slug).stop(); runners.delete(g.slug); }
+        // a Kindroid backup's saved data (saves, records, prefs, cached media): copied in, never over what's already here
+        if (g.dataFiles) I.importData(g, {
+          exists: (rel) => { const f = S.safeFile(g.slug, rel); if (!f) throw new Error("bad path"); return fs.existsSync(f); },
+          write: (rel, buf) => { const f = S.safeFile(g.slug, rel); if (!f) throw new Error("bad path"); fs.mkdirSync(path.dirname(f), { recursive: true }); const tmp = f + ".tmp-" + process.pid; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, f); },
+        });
+      }
       loadApps(); refreshLinks();
-      { const na = apps.get(r.slug); if (na && alwaysApps().includes(na)) runner(na.slug).startAlways(); }
-      log(`Added ${r.name} (${r.files} files) to games/${r.slug}`);
+      for (const g of r.programs || [r]) { const na = apps.get(g.slug); if (na && alwaysApps().includes(na)) runner(na.slug).startAlways(); log(`Added ${g.name} (${g.files} files) to games/${g.slug}` + (g.data ? `; saved data: ${g.data.imported} copied in, ${g.data.kept} already here kept` : "")); }
       return json(res, 200, { ok: true, game: r, state: publicState() });
     } catch (e) {
       return json(res, 200, { ok: false, error: e.install ? e.message : "That file couldn't be added: " + String(e.message || e).slice(0, 160) });
