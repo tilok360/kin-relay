@@ -99,16 +99,31 @@
     u.hash = "";
     return u.toString();
   }
+  // Same rule as lib/address.js: a remote relay needs https://; http:// only for this device or a private home network.
+  function isLocalHost(h) {
+    h = String(h || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    if (!h) return false;
+    if (h === "localhost" || h.endsWith(".localhost") || h === "::1") return true;
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (m) { const o = m.slice(1).map(Number); if (o.some((n) => n > 255)) return false; return o[0] === 10 || o[0] === 127 || (o[0] === 192 && o[1] === 168) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 169 && o[1] === 254); }
+    return h.includes(":") && (/^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h));
+  }
+  function relayProblem(relay) {
+    const u = asUrl(relay);
+    if (!u) return "A relay address starts with https:// (or http:// on a home network).";
+    if (u.protocol === "https:") return "";
+    if (u.protocol === "http:" && isLocalHost(u.hostname)) return "";
+    return "That relay address isn't secure. A relay on the internet must start with https:// (plain http:// is only for this device or your home network).";
+  }
   function isLanHttp(relay) {
     const u = asUrl(relay);
-    if (!u || u.protocol !== "http:") return false;
-    const h = u.hostname;
-    return h === "localhost" || h === "127.0.0.1" || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(h);
+    return !!u && u.protocol === "http:" && isLocalHost(u.hostname);
   }
 
   async function probeRelay(relay) {
     const u = asUrl(relay);
     if (!u || !/^https?:$/.test(u.protocol)) return { ok: false, error: "A relay address starts with https:// (or http:// on a home network)." };
+    if (relayProblem(relay)) return { ok: false, insecure: true, error: relayProblem(relay) };
     const hasCode = !!accessCode(relay);
     let locked = false;
     try {
@@ -146,6 +161,7 @@
         : b64uDecode(m[1]);
       const r = new URL(relay);
       if (!/^https?:$/.test(r.protocol)) return null;
+      if (relayProblem(relay)) return null;
       return { relay, box: m[2] };
     } catch { return null; }
   }
@@ -256,7 +272,7 @@
     b64uEncode, b64uDecode,
     cleanRelayCode, generateRelayCode,
     accessCode, withAccessCode, sameRelay, mergeAccessCode, originPath,
-    healthUrl, probeUrl, isLanHttp, probeRelay,
+    healthUrl, probeUrl, isLanHttp, isLocalHost, relayProblem, probeRelay,
     parseKindroidAddr, parseTableCode,
     buildPayload, parsePayload, encodePayload, formatLink, parseJoinInput, relayForPayload,
   };

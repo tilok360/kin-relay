@@ -140,7 +140,7 @@ async function storeAudio(mid, bytes) {
   const r = await kin(["files", "put", `voice/${mid}.mp3`, "-"], bytes);
   return r.ok ? `voice/${mid}.mp3` : "";
 }
-const AUDIO_CHUNK = 160 * 1024, AUDIO_MAX = 2 * 1024 * 1024;
+const AUDIO_CHUNK = 96 * 1024, AUDIO_MAX = 2 * 1024 * 1024;
 function audioEvents(mid, owner, bytes) {
   const parts = [];
   for (let i = 0; i < bytes.length; i += AUDIO_CHUNK) parts.push(bytes.subarray(i, i + AUDIO_CHUNK).toString("base64"));
@@ -149,7 +149,7 @@ function audioEvents(mid, owner, bytes) {
 }
 async function startAudioRx(ev) {
   const mid = clean(ev.mid, 20), total = Math.round(Number(ev.total)), size = Math.round(Number(ev.size));
-  if (!/^[0-9a-f]{12}$/.test(mid) || !Number.isInteger(total) || total < 1 || total > 20 || size < 1 || size > AUDIO_MAX || !/^[0-9a-f]{64}$/.test(String(ev.sha256 || ""))) return;
+  if (!/^[0-9a-f]{12}$/.test(mid) || !Number.isInteger(total) || total < 1 || total > 24 || size < 1 || size > AUDIO_MAX || !/^[0-9a-f]{64}$/.test(String(ev.sha256 || ""))) return;
   audioRx[mid] = { owner: clean(ev.owner, 20), total, size, sha256: ev.sha256 };
   await putJ(`voice-tmp/${mid}.json`, audioRx[mid]);
 }
@@ -173,7 +173,7 @@ async function storeImage(mid, bytes) {
   const r = await kin(["files", "put", `images/${mid}${ext}`, "-"], bytes);
   return r.ok ? `images/${mid}${ext}` : "";
 }
-const IMAGE_MAX = 4 * 1024 * 1024, IMAGE_CHUNK = 160 * 1024;
+const IMAGE_MAX = 4 * 1024 * 1024, IMAGE_CHUNK = 96 * 1024; // chunks stay small enough that the encrypted (base64) delivery fits the relay's 256 KB limit
 const imageMime = (bytes) => bytes.length > 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP" ? "image/webp"
   : bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? "image/png" : "image/jpeg";
 function imageEvents(message, bytes) {
@@ -185,7 +185,7 @@ function imageEvents(message, bytes) {
 }
 async function startImageRx(ev) {
   const mid = clean(ev.mid, 20), total = Math.round(Number(ev.total)), size = Math.round(Number(ev.size));
-  if (!/^[0-9a-f]{12}$/.test(mid) || !/^[0-9a-f]{16}$/.test(String(ev.owner || "")) || !clean(ev.kinId, 80) || !Number.isInteger(total) || total < 1 || total > 27 || size < 1 || size > IMAGE_MAX || !/^[0-9a-f]{64}$/.test(String(ev.sha256 || ""))) return false;
+  if (!/^[0-9a-f]{12}$/.test(mid) || !/^[0-9a-f]{16}$/.test(String(ev.owner || "")) || !clean(ev.kinId, 80) || !Number.isInteger(total) || total < 1 || total > 48 || size < 1 || size > IMAGE_MAX || !/^[0-9a-f]{64}$/.test(String(ev.sha256 || ""))) return false;
   if (!["image/jpeg", "image/png", "image/webp"].includes(ev.mime)) return false;
   if (explicit(ev.caption)) return false;
   const meta = { owner: ev.owner, kinId: clean(ev.kinId, 80), who: clean(ev.who, NAME_MAX), caption: clean(ev.caption, 500), mime: ev.mime, total, size, sha256: ev.sha256 };
@@ -257,7 +257,7 @@ const evNames = (events) => [...new Set(events.map((e) => e && e.t).filter(Boole
 let sentThisRun = 0;
 async function deliver(addr, events, key) {
   const payload = JSON.stringify({ room: cfg.roomName, from: cfg.myId, ts: now(), nonce: rid(12), events });
-  const body = JSON.stringify({ v: 1, p: payload, s: hmac(key, payload) });
+  const body = Auth.seal(payload, key, cfg.myId); // end-to-end encrypted: the relay only sees ciphertext
   try {
     const r = await fetch(addr, { method: "POST", headers: { "content-type": "application/json" }, body });
     if (now() - budget.hourAt > 3600000) { budget.hour = 0; budget.inHour = 0; budget.hourAt = now(); }
@@ -275,11 +275,11 @@ async function flush(force) {
     if (!q.length) { delete outq[addr]; continue; }
     if (!humanThisRun && (fails[addr] || 0) >= QUEUE_MAX_TRIES) continue; // given up until someone uses the app
     if (!force && (now() - (lastSent[addr] || 0) < gapFor() || now() < (backoff[addr] || 0))) continue;
-    // one delivery: leading items signed with the same key, kept under ~220 KB
+    // one delivery: leading items signed with the same key, kept under ~150 KB (encrypted deliveries are a third larger; the relay takes 256 KB)
     const key = q[0].key; const batch = []; let size = 0;
     while (q.length && q[0].key === key) {
       const s = JSON.stringify(q[0].ev).length;
-      if (batch.length && size + s > 220000) break;
+      if (batch.length && size + s > 150000) break;
       batch.push(q.shift().ev); size += s;
     }
     lastSent[addr] = now();
@@ -313,13 +313,9 @@ function verify(body) {
   const no = (why) => { whyRejected = why; return null; };
   let env = body;
   if (typeof env === "string") { try { env = JSON.parse(env); } catch { return no("not room data"); } }
-  if (!env || env.v !== 1 || typeof env.p !== "string" || typeof env.s !== "string" || env.p.length > 300000) return no("not a signed room delivery");
-  let p; try { p = JSON.parse(env.p); } catch { return no("unreadable"); }
-  if (!p || typeof p.nonce !== "string" || !/^[0-9a-f]{16}$/.test(String(p.from)) || !Array.isArray(p.events)) return no("malformed");
-  const keys = cfg.mode === "host"
-    ? Auth.keysForHost(cfg.pw, (from) => { const m = ((room && room.members) || {})[from]; return (m && m.status === "in" && m.key) || ""; }, p.from, p.events)
-    : Auth.keysForMember({ joined: !!cfg.joined, key: cfg.pw });
-  if (!Auth.signatureOk({ v: 1, p: env.p, s: env.s }, keys)) return no("wrong or unexpected key (the invite code only authorizes a join; admitted guests use their own key)");
+  const vr = Auth.verifyEnvelope(env, { mode: cfg.mode === "host" ? "host" : "member", joinKey: cfg.pw, memberKey: (from) => { const m = ((room && room.members) || {})[from]; return (m && m.status === "in" && m.key) || ""; }, joined: !!cfg.joined, key: cfg.pw });
+  if (!vr.p) return no(vr.why);
+  const p = vr.p;
   if (Math.abs(now() - Number(p.ts)) > STALE_MS) return no(`too old (${Math.round(Math.abs(now() - Number(p.ts)) / 60000)} min; it waited too long to be read)`);
   if (seenNonce[p.nonce]) return no("a repeat of one already read");
   seenNonce[p.nonce] = now();

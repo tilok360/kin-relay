@@ -492,10 +492,23 @@
     else if (state.key.protection === "locked") ks.append(el("span", "dot err"), el("span", null, "A saved key can't be unlocked on this device. Paste it again."));
     else ks.append(el("span", "dot"), el("span", null, "No key saved yet. Solo games don't need one."));
     $("apiKey").placeholder = state.key.set ? "Paste a new key to replace the saved one" : "kn_…";
-    $("keyWhere").textContent = WEB ? "Saved only on this device, in this app's own storage. It's never put in a game, a file you export or a message to another player. Anyone who can unlock this device can use the app, so keep it locked."
+    $("keyWhere").textContent = state.key.protection === "memory" ? "Held in memory for this session only: this device can't encrypt it and you haven't chosen to save it unencrypted, so it is not written to disk. It's never put in a game, a file you share or a message to another player."
+      : WEB ? "Saved only on this device, in this app's own storage (sealed with a key the browser keeps non-extractable). It's never put in a game, a file you export or a message to another player. Anyone who can unlock this device can use the app, so keep it locked."
       : state.key.protection === "encrypted"
       ? "Saved only on this device, encrypted by Windows for your account. It's never put in a game, a file you share or a message to another player."
-      : "Saved only on this device, in your data folder, readable only by your account. It's never put in a game, a file you share or a message to another player.";
+      : "Saved as a plain file in your data folder (not encrypted), readable only by your account. It's never put in a game, a file you share or a message to another player.";
+    // How secrets are held: sealed by the OS, memory only (nothing written), or plain (only if the person opted in)
+    { const ss = state.secretStorage || { mode: "encrypted" }, box = $("secretStore");
+      if (box) {
+        const m = ss.mode, note = m === "encrypted" ? "" : m === "memory"
+          ? "This device can't encrypt secrets (no system keyring), so your Kindroid key and app sign-ins are kept in memory only: you'll need to paste them again each time Kin Relay starts. Nothing secret is written to disk."
+          : "You chose to keep secrets as plain, unencrypted data on this device. Anyone who can read this device's files can read them.";
+        const legacy = ss.legacyPlaintext && m !== "plaintext" ? " Older plain copies are still on disk from a previous version. Remove and re-add them, or turn on encryption." : "";
+        const locked = ss.locked ? " Some saved secrets were encrypted by another account and can't be opened here; they were left untouched." : "";
+        box.hidden = !(note || legacy || locked) && m === "encrypted";
+        $("secretStoreMsg").textContent = (note + legacy + locked).trim();
+        const cb = $("plainOptIn"); cb.checked = m === "plaintext"; cb.closest("label").hidden = m === "encrypted";
+      } }
     if (full) { $("relay").value = s.relay || ""; $("myName").value = s.name || ""; }
     if ($("apiVersion")) $("apiVersion").value = s.apiVersion === "v2" ? "v2" : "v1";
     if ($("apiVersion") && $("apiHealthMsg") && !$("apiHealthMsg").dataset.held) {
@@ -550,6 +563,11 @@
     keyResult(r);
   };
   $("clearKey").onclick = () => dialog("Remove your API key?", [el("p", null, "Kin play stops until you add a key again. Solo games keep working.")], [["Cancel", null], ["Remove", async () => { const r = await api("/api/key", { clear: true }); state = r.state; renderSettings(); msg("keyMsg", r.message, true); }, "primary"]]);
+  if ($("plainOptIn")) $("plainOptIn").onchange = async (e) => {
+    const on = e.target.checked;
+    if (on && !confirm("Save your Kindroid key and sign-ins as plain, unencrypted data on this device? Anyone who can read your files could use them.")) { e.target.checked = false; return; }
+    const r = await api("/api/settings", { plaintextSecrets: on }); if (r.state) { state = r.state; renderSettings(); } toast(on ? "Secrets will be saved unencrypted on this device." : "Secrets are kept in memory only again.");
+  };
   $("myName").onchange = async () => { const r = await api("/api/settings", { name: $("myName").value }); state = r.state; renderSettings(); toast("Name saved."); };
   if ($("apiVersion")) $("apiVersion").onchange = async () => {
     const v = $("apiVersion").value === "v2" ? "v2" : "v1";
