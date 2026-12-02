@@ -29,7 +29,7 @@ for f in (LOG, CTRL):
     if os.path.exists(f): os.remove(f)
 shutil.rmtree(DATA, ignore_errors=True)
 start(["node", os.path.join(HERE, "mock-kindroid.js")], {"MOCK_LOG": LOG, "MOCK_PORT": "47815", "MOCK_CTRL": CTRL})
-start(["node", os.path.join(ROOT, "server.js")], {"KGR_PORT": str(PORT), "KGR_DATA": DATA, "KGR_NO_OPEN": "1", "KGR_API_BASE": "http://127.0.0.1:47815/v1"}, DATA + ".log")
+start(["node", os.path.join(ROOT, "server.js")], {"KGR_PORT": str(PORT), "KGR_DATA": DATA, "KGR_NO_OPEN": "1", "NODE_ENV": "test", "KGR_PLAINTEXT_SECRETS": "1", "KGR_API_BASE": "http://127.0.0.1:47815/v1"}, DATA + ".log")
 time.sleep(1.5)
 EXP = "/tmp/kr-deep.jsonl"
 L = [{"type": "meta", "schema_version": 2}, {"type": "user", "data": {"user_name": "Casey Tester", "ai_list": ["deepAiId00xxxxxxxxx"]}},
@@ -82,12 +82,15 @@ try:
         step("kin-chess-clash", chess)
 
         def guesses():
-            f, fr = play("kin-guesses-who"); a0 = asks(); f.locator("text=Start guessing").click()
+            # Milo the Mind Reader (1.3.4): Solo is free and asks nobody; "With <Kin>" (its "uses credits" tag is reworded by the screen shim) + "Every question" makes the Kin voice each question.
+            f, fr = play("kin-guesses-who")
+            f.locator('[aria-label="Mode"] button', has_text="With ").first.click(); f.locator("button", has_text="Every question").first.click()
+            a0 = asks(); f.locator("button.primary", has_text="Play").first.click()
             check("kin-guesses-who: a round starts and your Kin is asked for a question", wait(lambda: asks() > a0, 60), "")
-            q = wait(lambda: f.locator("button", has_text="Yes").first.is_visible(), 60)
+            q = wait(lambda: f.locator(".answers button", has_text="Yes").first.is_visible(), 60)
             check("kin-guesses-who: the answer buttons are shown", bool(q), "")
             if q:
-                a1 = asks(); f.locator("button", has_text="Yes").first.click()
+                a1 = asks(); f.locator(".answers button", has_text="Yes").first.click()
                 check("kin-guesses-who: answering asks the Kin again", wait(lambda: asks() > a1, 60), "")
             noerr("kin-guesses-who")
         step("kin-guesses-who", guesses)

@@ -13,6 +13,7 @@ function listen(handler) {
 }
 
 (async () => {
+  process.env.NODE_ENV = "test"; // explicit test mode: the only time KGR_API_BASE / apiBase may redirect the API
   delete process.env.KGR_API_VERSION;
   const Api = require(path.join(ROOT, "lib/kindroid-api"));
   Api.setVersion("v1");

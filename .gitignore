@@ -26,3 +26,9 @@ desktop/mac-out/
 desktop/.builder-mac.json
 *.keystore
 *.jks
+
+# game data-build scratch (rebuild with the game's tools/) and Python caches
+games/*/tools/out/
+__pycache__/
+# a user's own app download used by the Kin Garden tests (point KIN_GARDEN_GZ at it); not ours to publish
+dev/fixtures/kin-garden.gz

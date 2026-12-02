@@ -44,8 +44,9 @@ Kin Casino and Kin Hold'em use:
 1. **Host-authoritative.** The host's copy keeps the whole state (deck, dice, wheel) and decides every outcome with
    `crypto.randomInt` / `crypto.randomBytes`. Players' copies send intents ("call", "bet 20 on red"), not results.
 2. **Hidden information goes only to its owner.** Send each member a view built for them: their own cards, everyone
-   else's as a count. Never send the full deck to a player. The relay operator can read messages (they're signed,
-   not encrypted), so keep anything private out of the table you broadcast.
+   else's as a count. Never send the full deck to a player. Since 1.3.4 deliveries are end-to-end encrypted with the
+   table key (`kr-table-auth.js` `seal` / `verifyEnvelope`, envelope v2), so the relay sees only ciphertext; a remote
+   relay must be https://. Still send each member only what they may see.
 3. **Invite codes, no "password" wording.** `TABLE-` / `ROOM-` + base64url of `{a: hostAddress, r: tableName, h: hostId, k: joinKey}`.
    The join key (32 random bytes, hex) authorizes a **join request** and the pre-admit handshake (RoomsPlus
    `rulesack` after the guest reviews the room rules). After the host admits a guest, the host

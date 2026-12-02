@@ -112,7 +112,7 @@ function enqueue(addr, ev, key) {
 }
 async function deliver(addr, events, key) {
   const payload = JSON.stringify({ table: cfg.tableName, from: cfg.myId, ts: now(), nonce: rid(12), events });
-  const body = JSON.stringify({ v: 1, p: payload, s: hmac(key, payload) });
+  const body = Auth.seal(payload, key, cfg.myId); // end-to-end encrypted: the relay only sees ciphertext
   try {
     const r = await fetch(addr, { method: "POST", headers: { "content-type": "application/json" }, body });
     if (now() - budget.hourAt > 3600000) { budget.hour = 0; budget.hourAt = now(); }
@@ -128,7 +128,7 @@ async function flush(force) {
     if (!q.length) { delete outq[addr]; continue; }
     if (!force && (now() - (lastSent[addr] || 0) < BASE_GAP || now() < (backoff[addr] || 0))) continue;
     const key = q[0].key; const batch = []; let size = 0;
-    while (q.length && q[0].key === key) { const s = JSON.stringify(q[0].ev).length; if (batch.length && size + s > 200000) break; batch.push(q.shift().ev); size += s; }
+    while (q.length && q[0].key === key) { const s = JSON.stringify(q[0].ev).length; if (batch.length && size + s > 150000) break; batch.push(q.shift().ev); size += s; }
     lastSent[addr] = now();
     const ok = await deliver(addr, batch, key);
     if (cfg.mode === "member" && addr === cfg.hostAddr && !cfg.joined && batch.some((e) => e.t === "join")) {
@@ -151,13 +151,9 @@ async function flush(force) {
 function verify(body) {
   let env = body;
   if (typeof env === "string") { try { env = JSON.parse(env); } catch { return null; } }
-  if (!env || env.v !== 1 || typeof env.p !== "string" || typeof env.s !== "string" || env.p.length > 300000) return null;
-  let p; try { p = JSON.parse(env.p); } catch { return null; }
-  if (!p || typeof p.nonce !== "string" || !/^[0-9a-f]{16}$/.test(String(p.from)) || !Array.isArray(p.events)) return null;
-  const keys = cfg.mode === "host"
-    ? Auth.keysForHost(cfg.pw, (from) => { const m = ((T && T.members) || {})[from]; return (m && m.status === "in" && m.key) || ""; }, p.from, p.events)
-    : Auth.keysForMember({ joined: !!cfg.joined, key: cfg.pw });
-  if (!Auth.signatureOk({ v: 1, p: env.p, s: env.s }, keys)) return null;
+  const vr = Auth.verifyEnvelope(env, { mode: cfg.mode === "host" ? "host" : "member", joinKey: cfg.pw, memberKey: (from) => { const m = ((T && T.members) || {})[from]; return (m && m.status === "in" && m.key) || ""; }, joined: !!cfg.joined, key: cfg.pw });
+  if (!vr.p) return null;
+  const p = vr.p;
   if (Math.abs(now() - Number(p.ts)) > STALE_MS) return null;
   if (seenNonce[p.nonce]) return null;
   seenNonce[p.nonce] = now();

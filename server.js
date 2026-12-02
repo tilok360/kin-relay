@@ -22,7 +22,7 @@ const I = require("./lib/installer");
 const IO = require("./public/chario.js");
 const J = require("./public/join.js");
 
-const VERSION = "1.3.3";
+const VERSION = "1.3.4";
 if (KD.Api && KD.Api.syncFromSettings) KD.Api.syncFromSettings(S.settings());
 // Games you add go to APPS_DIR: the games/ folder next to this file when run from the zip, or your data folder in the
 // Windows app (its program folder is replaced on every update). Games that come with the Windows app are read from
@@ -34,7 +34,14 @@ const BASE_PORT = Number(process.env.KGR_PORT) || 47900;
 const TOKEN = crypto.randomBytes(24).toString("hex");      // the lobby page's key to this server, new each start
 const RUN_TOKEN = crypto.randomBytes(24).toString("hex");  // a game run's key to /internal/ask
 const boxOf = (secret) => crypto.createHash("sha256").update("kin-relay:" + secret).digest("hex").slice(0, 32);
-const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a.map((x) => KD.redact(x)));
+// Logs never carry a secret: the API key pattern, Bearer tokens and ?k= codes are scrubbed (KD.redact), and so is every
+// value Kin Relay itself holds as a secret (app sign-ins, relay codes, mailbox secrets), whatever a game prints.
+function scrub(x) {
+  let t = KD.redact(x);
+  try { for (const v of S.knownSecrets()) if (t.includes(v)) t = t.split(v).join("[hidden]"); } catch {}
+  return t;
+}
+const log = (...a) => console.log(new Date().toTimeString().slice(0, 8), ...a.map(scrub));
 let PORT = BASE_PORT;
 
 // ---------- the games ----------
@@ -105,11 +112,11 @@ const alwaysApps = () => [...apps.values()].filter((a) => a.manifest.run && (a.m
 
 // ---------- Kins, relay addresses ----------
 function relaySecrets(slug) {
-  const f = path.join(S.appDir(slug), "relay.json");
-  const j = S.readJSON(f, {}); let changed = false;
+  // sealed with the same OS encryption as the API key (or kept in memory only when there is none; see lib/store.js)
+  const j = S.relaySecretsOf(slug) || {}; let changed = false;
   j.secrets = j.secrets || {};
   for (const id of apps.get(slug).inbound) if (!/^[0-9a-f]{64}$/.test(j.secrets[id] || "")) { j.secrets[id] = crypto.randomBytes(32).toString("hex"); changed = true; }
-  if (changed) S.writeJSON(f, j, true);
+  if (changed) S.setRelaySecrets(slug, j);
   return j.secrets;
 }
 function envFor(slug) {
@@ -233,7 +240,7 @@ function readBody(req, max = 2 * 1024 * 1024) {
 }
 function page(res, name) {
   let html = fs.readFileSync(path.join(PUBLIC, name), "utf8").replace(/\{\{TOKEN\}\}/g, TOKEN).replace(/\{\{SCREEN_ORIGIN\}\}/g, `http://127.0.0.1:${PORT}`).replace(/\{\{VERSION\}\}/g, VERSION);
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "referrer-policy": "no-referrer" });
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'", "referrer-policy": "no-referrer" });
   res.end(html);
 }
 function inside(base, rel) { const full = path.resolve(base, "." + path.sep + rel); return full.startsWith(path.resolve(base) + path.sep) ? full : null; }
@@ -247,6 +254,7 @@ function publicState() {
     settings: { name: s.name, kins: s.kins.map((k) => ({ id: k.id, cid: k.cid, name: k.name, ai_id: k.ai_id, share_code: k.share_code, notes: k.notes, avatar: k.avatar, hasDetails: Object.keys(k.details || {}).length > 0 })), currentKin: s.currentKin || (s.kins[0] || {}).id || "", relay: s.relay, ownRelayPort: s.ownRelayPort, askStyle: s.askStyle, welcomeDone: !!s.welcomeDone, apiVersion: s.apiVersion === "v2" ? "v2" : "v1" },
     games: Object.fromEntries([...apps.keys()].map((slug) => { const g = S.gameKins(s, slug); return [slug, { kins: g.kins.map((k) => k.id), current: g.current, chosen: g.chosen }]; })),
     key: key ? { set: true, hint: "kn_…" + key.slice(-4), protection: S.keyProtection() } : { set: false, protection: S.keyProtection() === "encrypted" ? "locked" : "none" },
+    secretStorage: S.secretsStatus(),
     desktop: !!process.versions.electron,
     relay: rl.length ? (rl.every((x) => x.state === "online") ? "online" : rl.some((x) => x.state === "error") ? "error" : "connecting") : (s.relay ? "idle" : "off"),
     relayWhy: (rl.find((x) => x.why) || {}).why || "",
@@ -288,11 +296,12 @@ async function api(req, res, url) {
       let relayChanged = false;
       if (typeof b.relay === "string") {
         const r = b.relay.trim();
-        if (r) { try { const u = new URL(r); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { return json(res, 400, { ok: false, error: "A relay address starts with https:// (or http:// on a home network)." }); } }
+        if (r) { try { const u = new URL(r); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { return json(res, 400, { ok: false, error: "A relay address starts with https:// (or http:// on a home network)." }); } const bad = A.relayProblem(r); if (bad) return json(res, 400, { ok: false, error: bad }); }
         relayChanged = r !== keep.relay; keep.relay = r;
       }
       if (b.welcomeDone === true) keep.welcomeDone = true;
       S.saveSettings(keep);
+      if (typeof b.plaintextSecrets === "boolean" && b.plaintextSecrets !== !!keep.plaintextSecrets) S.setPlaintextOptIn(b.plaintextSecrets); // the user's explicit choice
       if (KD.Api && KD.Api.syncFromSettings) KD.Api.syncFromSettings(keep);
       if (relayChanged) refreshLinks();
       return json(res, 200, { ok: true, state: publicState() });
@@ -357,6 +366,7 @@ async function api(req, res, url) {
       const s = S.settings(), port = Math.max(1024, Math.min(65535, Number(b.port) || s.ownRelayPort || 8787));
       const keep = Object.assign({}, s, { ownRelayPort: port });
       if (b.unlock) {
+        keep.ownRelayLock = false;
         S.setOwnRelayCode("");
         applyCodeToSavedRelay(keep, "");
         if (ownRelay) restartOwnRelay(port, "");
@@ -364,6 +374,7 @@ async function api(req, res, url) {
         let code = b.generate || !b.code ? J.generateRelayCode() : J.cleanRelayCode(b.code);
         if (!code) return json(res, 200, { ok: false, error: "Pick a code of 4 to 64 letters, numbers, dash, dot or underscore, or let Kin Relay make one." });
         S.setOwnRelayCode(code);
+        keep.ownRelayLock = true;
         applyCodeToSavedRelay(keep, code);
         if (!ownRelay) { keep.ownRelay = true; startOwnRelay(port, code); }
         else restartOwnRelay(port, code);
@@ -374,6 +385,7 @@ async function api(req, res, url) {
         stopOwnRelay();
         if (s.ownRelay && /^http:\/\/[\d.]+:\d+\/?$/.test(J.withAccessCode(s.relay, ""))) keep.relay = "";
       } else if (b.on) {
+        if (S.ownRelayCodeUnavailable()) return json(res, 200, { ok: false, error: "Your relay's lock code can't be read in this session (it was saved encrypted, or only in memory). Lock the relay again to make a new code." });
         keep.ownRelay = true;
         const code = S.ownRelayCode();
         startOwnRelay(port, code);
@@ -533,6 +545,10 @@ const server = http.createServer(async (req, res) => {
   const host = String(req.headers.host || "");
   const isLobby = host === `localhost:${PORT}`, isScreens = host === `127.0.0.1:${PORT}`;
   if (!isLobby && !isScreens) { res.writeHead(421); return res.end("Open Kin Relay at http://localhost:" + PORT); }
+  // The lobby (settings, keys, the API) is never loaded inside a frame, so a game screen that navigates its own frame to
+  // it, or a page that embeds it, gets nothing. (Sec-Fetch-Dest is set by the browser; a page cannot forge it.)
+  if (isLobby && /^(iframe|frame|embed|object)$/i.test(String(req.headers["sec-fetch-dest"] || ""))) { res.writeHead(403, { "content-type": "text/plain" }); return res.end("Kin Relay's own pages can't be opened inside a game."); }
+  if (isLobby && String(req.headers["sec-fetch-site"] || "") === "cross-site") { res.writeHead(403, { "content-type": "text/plain" }); return res.end("Not allowed."); }
   let url; try { url = new URL(req.url, "http://" + host); } catch { res.writeHead(400); return res.end(); }
   const p = decodeURIComponent(url.pathname);
   try {
@@ -582,7 +598,8 @@ function start(opts = {}) {
           console.log("  Keep this window open while you play. Close it to stop.\n");
         }
         const s = S.settings();
-        if (s.ownRelay) startOwnRelay(s.ownRelayPort || 8787, S.ownRelayCode());
+        if (s.ownRelay && S.ownRelayCodeUnavailable()) { if (!opts.quiet) console.log("  Your relay's lock code can't be read, so the relay on this PC was not started (it would be open to anyone). Lock it again in Settings."); }
+        else if (s.ownRelay) startOwnRelay(s.ownRelayPort || 8787, S.ownRelayCode());
         setTimeout(refreshLinks, s.ownRelay ? 600 : 0);
         for (const a of alwaysApps()) runner(a.slug).startAlways(); // apps that stay connected (Twitch chat...) run while Kin Relay is open
         schedTimer = setInterval(schedulerTick, 20000); schedTimer.unref && schedTimer.unref();
@@ -604,7 +621,7 @@ function openBrowser(url) {
 const major = Number(process.versions.node.split(".")[0]);
 if (major < 22) console.warn(`Note: this is Node.js ${process.versions.node}. Kin Relay needs Node.js 22 or newer for tables with other people.`);
 process.on("exit", () => { stopOwnRelay(); for (const r of runners.values()) r.stop(); });
-module.exports = { start, stop, VERSION };
+module.exports = { start, stop, VERSION, scrub };
 if (require.main === module) {
   process.on("SIGINT", () => { stopOwnRelay(); process.exit(0); });
   start({ open: !process.argv.includes("--no-open") && !process.env.KGR_NO_OPEN }).catch((e) => { console.error("Could not start:", e.message); process.exit(1); });

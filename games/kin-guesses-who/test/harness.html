@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Milo the Mind Reader test harness</title>
+<style>html,body{margin:0;height:100%;background:#000}iframe{border:0;width:100%;height:100%}</style></head>
+<body><iframe id="f" src="../screen/index.html"></iframe>
+<script>
+// Stands in for the host page around the screen: files in memory, a fake Kin, fake actions. Test use only.
+window.FILES = {}; window.ASKS = []; window.ACTIONS = [];
+const f = document.getElementById("f");
+addEventListener("message", (e) => {
+  const d = e.data || {}, w = f.contentWindow, reply = (m) => w.postMessage(Object.assign({ id: d.id }, m), "*");
+  if (d.kin === "kins") w.postMessage({ kin: "kins", ok: true, kins: [{ id: "k1", name: "Nova" }, { id: "k2", name: "Rook" }], current: new URLSearchParams(location.search).get("nokin") ? undefined : "k1" }, "*");
+  else if (d.kin === "files.read") reply({ kin: "files.read", path: d.path, body: FILES[d.path] || "" });
+  else if (d.kin === "files.write") { FILES[d.path] = d.body; reply({ kin: "files.write", path: d.path, ok: true }); }
+  else if (d.kin === "ask") { ASKS.push(d.question); setTimeout(() => reply({ kin: "ask", ok: true, text: /hunch/.test(d.question) ? "Penguin" : "Ooh, I can feel it already. (smiles)" }), 150); }
+  else if (d.kin === "action") { ACTIONS.push(d); reply({ kin: "action", name: d.name, ok: true, summary: d.name === "check_name" ? "verified: " + d.input.name : "ok" }); }
+});
+</script></body></html>

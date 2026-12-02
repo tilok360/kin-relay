@@ -191,6 +191,10 @@
         </div>
         <div class="result" id="keyMsg" role="status" aria-live="polite"></div>
         <p class="hint" id="keyWhere"></p>
+        <div id="secretStore" class="hint" role="status" aria-live="polite" hidden>
+          <p id="secretStoreMsg"></p>
+          <label class="check"><input type="checkbox" id="plainOptIn"> <span>Keep my key and sign-ins on this device as plain, unencrypted data (not recommended)</span></label>
+        </div>
         <label for="apiVersion">Kindroid API version</label>
         <p class="hint">The public Kindroid API is still v1. Staff have mentioned a future permissioned v2, with no date and no published endpoints. Leave this on v1. The v2 option is a placeholder only — it will not invent addresses or call unofficial paths.</p>
         <select id="apiVersion" aria-label="Kindroid API version">

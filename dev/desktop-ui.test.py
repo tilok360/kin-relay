@@ -21,7 +21,7 @@ subprocess.run(["pkill", "-f", "electron/dist/electron"], stderr=subprocess.DEVN
 shutil.rmtree(DATA, ignore_errors=True)
 if os.path.exists(MOCKLOG): os.remove(MOCKLOG)
 subprocess.run(["node", os.path.join(DESK, "build.js"), "stage"], check=True, stdout=subprocess.DEVNULL)
-env = dict(os.environ, KGR_DATA=DATA, KGR_PORT=str(PORT), KGR_API_BASE="http://127.0.0.1:47812/v1", KGR_TEST_VAULT="1")
+env = dict(os.environ, NODE_ENV="test", KGR_DATA=DATA, KGR_PORT=str(PORT), KGR_API_BASE="http://127.0.0.1:47812/v1", KGR_TEST_VAULT="1")
 procs = [subprocess.Popen(["node", os.path.join(HERE, "mock-kindroid.js")], env=dict(os.environ, MOCK_LOG=MOCKLOG, MOCK_PORT="47812"), stdout=subprocess.DEVNULL),
          subprocess.Popen(["xvfb-run", "-a", "-s", "-screen 0 1400x950x24", ELECTRON, STAGE, "--no-sandbox", f"--remote-debugging-port={CDP}"], env=env, stdout=open("/tmp/kr-desk.log", "w"), stderr=subprocess.STDOUT)]
 errors = []

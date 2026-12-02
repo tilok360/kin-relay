@@ -139,7 +139,7 @@ async function startRelay(port, code) {
   const appPort = await freePort();
   const ownPort = await freePort();
   const srv = spawn(process.execPath, [path.join(ROOT, "server.js"), "--no-open"], {
-    env: Object.assign({}, process.env, { KGR_DATA: data, KGR_PORT: String(appPort), KGR_NO_OPEN: "1", KGR_APPS: path.join(data, "no-games") }),
+    env: Object.assign({}, process.env, { KGR_DATA: data, KGR_PLAINTEXT_SECRETS: "1" /* this test reads the zip-mode file; the sealed/memory paths are covered by secrets-at-rest.test.js */, KGR_PORT: String(appPort), KGR_NO_OPEN: "1", KGR_APPS: path.join(data, "no-games") }),
     stdio: "ignore",
   });
   try {

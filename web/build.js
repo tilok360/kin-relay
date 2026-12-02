@@ -44,7 +44,7 @@ for (const n of ["index.html", "play.html"]) {
 // Node-lite, the worker, the backend
 for (const n of ["nodelite.js", "worker.js", "kr-web.js"]) fs.copyFileSync(path.join(__dirname, n), path.join(OUT, n));
 const SRC = {};
-for (const n of ["address", "kindroid", "kindroid-api", "relay-link", "kin-commands", "kin-shim", "installer", "store"]) SRC["/lib/" + n + ".js"] = fs.readFileSync(path.join(ROOT, "lib", n + ".js"), "utf8");
+for (const n of ["address", "kindroid", "kindroid-api", "relay-link", "kin-commands", "kin-shim", "installer", "store", "cron"]) SRC["/lib/" + n + ".js"] = fs.readFileSync(path.join(ROOT, "lib", n + ".js"), "utf8");
 SRC["/public/join.js"] = fs.readFileSync(path.join(ROOT, "public", "join.js"), "utf8");
 SRC["/public/chario.js"] = fs.readFileSync(path.join(ROOT, "public", "chario.js"), "utf8");
 fs.writeFileSync(path.join(OUT, "lib-bundle.js"), "self.KR_SOURCES = " + JSON.stringify(SRC) + ";\n");

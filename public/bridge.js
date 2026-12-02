@@ -5,6 +5,7 @@
 //   { kin: "kins" }                              -> { kin: "kins", ok, kins: [{ id, name }], current }
 //   { kin: "ask", question }                     -> { kin: "ask", ok, text }        (your Kin, via your API key)
 //   { kin: "action", name, input }               -> { kin: "action", name, ok, summary }   (a run on this PC)
+//   { kin: "avatar" [, kin_id] }                 -> { kin: "avatar", ok, body: Blob }       (the Kin's picture)
 // Each answer carries the request's id back, as Kindroid does.
 (function () {
   "use strict";
@@ -78,8 +79,14 @@
         return reply({ kin: "files.write", path: m.path, ok: !!j.ok });
       }
       if (m.kin === "kins") return reply(kinsMsg());
+      if (m.kin === "avatar") { // the Kin's picture as a Blob: the one from the chat it was opened from (here: the game's current Kin), or kin_id for another
+        const ks = gameKins(), k = ks.find((x) => x.id === m.kin_id) || ks.find((x) => x.id === game().current) || ks[0];
+        let body = null;
+        if (k && k.avatar) { try { const r = await fetch(WEB ? window.KR.avatarUrl(k) : `/avatars/${k.cid}?t=${TOKEN}`); if (r.ok) body = await r.blob(); } catch {} }
+        return reply({ kin: "avatar", ok: !!body, body });
+      }
       if (m.kin === "open") { // a link the app shows (Kindroid opens it in the person's browser)
-        let ok = false; try { const u = new URL(String(m.url || "")); if (u.protocol === "https:" || u.protocol === "http:") { window.open(u.href, "_blank", "noopener,noreferrer"); ok = true; } } catch {}
+        let ok = false; try { const u = new URL(String(m.url || "")); if (u.protocol === "https:" && String(m.url).length <= 2000) { window.open(u.href, "_blank", "noopener,noreferrer"); ok = true; } } catch {}
         return reply({ kin: "open", ok });
       }
       if (m.kin === "save") { // a file the app hands over (an export): saved through the browser's download
@@ -94,7 +101,7 @@
       if (m.kin === "ask") {
         thinking(1);
         try {
-          const j = await api("/api/ask", { slug, question: String(m.question || ""), kin: typeof m.kinId === "string" ? m.kinId : "" });
+          const j = await api("/api/ask", { slug, question: String(m.question || ""), kin: typeof m.kinId === "string" ? m.kinId : typeof m.kin_id === "string" ? m.kin_id : "" });
           if (!j.ok) toast(j.error || "Your Kin could not answer.");
           return reply({ kin: "ask", ok: !!j.ok, text: j.ok ? j.text : "", error: j.ok ? undefined : j.error });
         } finally { thinking(-1); }

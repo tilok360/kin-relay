@@ -45,7 +45,7 @@ for f in (LOG, CTRL):
 start(["node", os.path.join(HERE, "mock-kindroid.js")], {"MOCK_LOG": LOG, "MOCK_PORT": "47814", "MOCK_CTRL": CTRL})
 start(["node", os.path.join(ROOT, "relay.js")], {"PORT": "47824", "HOST": "127.0.0.1", "RELAY_QUIET": "1"})
 for port, data in ((47972, "/tmp/kgrManA"), (47973, "/tmp/kgrManB")):
-    start(["node", os.path.join(ROOT, "server.js")], {"KGR_PORT": str(port), "KGR_DATA": data, "KGR_NO_OPEN": "1", "KGR_API_BASE": "http://127.0.0.1:47814/v1", "KGR_ROOM_CHAIN": "1"}, data + ".log")
+    start(["node", os.path.join(ROOT, "server.js")], {"KGR_PORT": str(port), "KGR_DATA": data, "KGR_NO_OPEN": "1", "NODE_ENV": "test", "KGR_PLAINTEXT_SECRETS": "1", "KGR_API_BASE": "http://127.0.0.1:47814/v1", "KGR_ROOM_CHAIN": "1"}, data + ".log")
 time.sleep(1.8)
 RELAY = "http://127.0.0.1:47824/"
 NAMES_A = ["Crikey", 'Earl "Gator" Vance', "Darken Rahl", "Panis Rahl"]; IDS_A = [f"chatAiIdA{i:02d}xxxxxxxx"[:20] for i in range(4)]

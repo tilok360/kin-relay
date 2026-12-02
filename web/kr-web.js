@@ -12,7 +12,7 @@
   const builtins = { fs: fsApi, path: NL.path, crypto: NL.crypto, os: NL.os, zlib: NL.zlib, events: NL.EventEmitter, stream: NL.stream, child_process: NL.child_process, worker_threads: NL.worker_threads, buffer: { Buffer } };
   const proc = { env: {}, platform: "linux", pid: 1, cwd: () => "/", versions: {} };
   const LIB = NL.loader({ sources: self.KR_SOURCES, builtins, process: proc });
-  const KD = LIB.load("/lib/kindroid.js"), A = LIB.load("/lib/address.js"), RL = LIB.load("/lib/relay-link.js"), I = LIB.load("/lib/installer.js"), S = LIB.load("/lib/store.js"), IO = LIB.load("/public/chario.js");
+  const KD = LIB.load("/lib/kindroid.js"), A = LIB.load("/lib/address.js"), RL = LIB.load("/lib/relay-link.js"), I = LIB.load("/lib/installer.js"), S = LIB.load("/lib/store.js"), IO = LIB.load("/public/chario.js"), KC = LIB.load("/lib/kin-commands.js");
   const boxOf = (secret) => NL.crypto.createHash("sha256").update("kin-relay:" + secret).digest("hex").slice(0, 32);
 
   // ---------- storage ----------
@@ -46,9 +46,68 @@
     if (!s.games || typeof s.games !== "object") s.games = {};
     return s;
   };
-  const save = () => kvSet("settings", JSON.parse(JSON.stringify(cfg)));
-  const getKey = () => { try { return localStorage.getItem("kr.key") || ""; } catch { return ""; } };
-  const setKey = (k) => { try { k ? localStorage.setItem("kr.key", k) : localStorage.removeItem("kr.key"); } catch {} };
+  // ---------- secrets at rest (phone/web) ----------
+  // Your API key, a relay's access code and each game's mailbox secrets are SEALED: AES-256-GCM with a key that WebCrypto
+  // keeps non-extractable in this app's own storage, so a copy of the stored data (a backup, a storage dump) is
+  // ciphertext. If WebCrypto isn't available they are kept in memory for the session only, and are written as plain
+  // values only if you explicitly opt in (Settings). Nothing secret is ever left in the settings record.
+  const A64 = { to: (u8) => { let s = ""; for (const b of u8) s += String.fromCharCode(b); return btoa(s); }, from: (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0)) };
+  const subtle = () => (self.crypto && self.crypto.subtle && self.indexedDB ? self.crypto.subtle : null);
+  const plainOk = () => { try { return localStorage.getItem("kr.plain") === "1"; } catch { return false; } };
+  const secMem = new Map(); // name -> value, this session only
+  const secMode = () => (subtle() ? "encrypted" : plainOk() ? "plaintext" : "memory");
+  async function wrapKey() {
+    let k = await kvGet("sec:wrap");
+    if (!k) { k = await subtle().generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); await kvSet("sec:wrap", k); }
+    return k;
+  }
+  async function sealStr(text) {
+    const iv = self.crypto.getRandomValues(new Uint8Array(12)), ct = await subtle().encrypt({ name: "AES-GCM", iv }, await wrapKey(), enc.encode(text));
+    return { enc: "webcrypto", iv: A64.to(iv), data: A64.to(new Uint8Array(ct)) };
+  }
+  async function openStr(o) { return dec.decode(await subtle().decrypt({ name: "AES-GCM", iv: A64.from(o.iv) }, await wrapKey(), A64.from(o.data))); }
+  const idbDel = (k) => idb("kv", "readwrite", (s) => s.delete(k));
+  async function secGet(name) {
+    if (secMem.has(name)) return secMem.get(name);
+    let o; try { o = await kvGet("sec:" + name); } catch { return ""; }
+    if (!o) return "";
+    if (o.enc === "webcrypto") { try { return await openStr(o); } catch { return ""; } }
+    return typeof o.plain === "string" ? o.plain : "";
+  }
+  async function secPut(name, value) {
+    if (!value) { secMem.delete(name); await idbDel("sec:" + name); return "none"; }
+    if (subtle()) { try { await kvSet("sec:" + name, await sealStr(value)); secMem.delete(name); return "encrypted"; } catch {} }
+    if (plainOk()) { await kvSet("sec:" + name, { plain: value }); secMem.delete(name); return "plaintext"; }
+    secMem.set(name, value); await idbDel("sec:" + name); return "memory";
+  }
+  let keyMemo = "", legacyPlain = false;
+  const getKey = () => keyMemo;
+  async function setKey(k) {
+    keyMemo = k || "";
+    await secPut("key", keyMemo);
+    if (secMode() !== "memory" || !k) { try { localStorage.removeItem("kr.key"); legacyPlain = false; } catch {} }
+  }
+  async function secInit() {
+    let legacy = ""; try { legacy = localStorage.getItem("kr.key") || ""; } catch {}
+    if (legacy && !(await secGet("key"))) {
+      keyMemo = legacy;
+      if (secMode() !== "memory") { await secPut("key", legacy); try { localStorage.removeItem("kr.key"); } catch {} } else legacyPlain = true; // can't protect it here: left alone, flagged in Settings
+    } else keyMemo = await secGet("key");
+    if (legacy && keyMemo && secMode() !== "memory") { try { localStorage.removeItem("kr.key"); } catch {} }
+  }
+  async function setPlaintextOptIn(on) {
+    try { on ? localStorage.setItem("kr.plain", "1") : localStorage.removeItem("kr.plain"); } catch {}
+    if (on) for (const [n, v] of [...secMem]) await secPut(n, v);
+    return secMode();
+  }
+  const secretStorage = () => ({ mode: secMode(), kind: subtle() ? "webcrypto" : "", persisted: secMode() !== "memory", legacyPlaintext: legacyPlain, locked: false });
+  async function save() {
+    const o = JSON.parse(JSON.stringify(cfg)); // a relay address's ?k= access code is kept sealed, never in the settings record
+    const code = o.relay ? A.accessCode(o.relay) : "";
+    if (code) o.relay = A.withAccessCode(o.relay, "");
+    await secPut("relayk", code);
+    return kvSet("settings", o);
+  }
 
   // ---------- avatars ----------
   const avatarUrls = new Map();
@@ -119,7 +178,24 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
     const text = (p) => dec.decode(files[p]);
     const cssFix = (css) => css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => { const p = at(u); return p ? `url(${dataUrl(files[p], typeOf(p))})` : m; });
     const doc = new DOMParser().parseFromString(text(app.screen), "text/html");
-    for (const s of doc.querySelectorAll("script[src]")) { const p = at(s.getAttribute("src")); if (p && s.type !== "module") { s.removeAttribute("src"); s.textContent = text(p).replace(/<\/script/gi, "<\\/script"); } }
+    // A script that was <script defer src=...> must still run after the page has been read: an inline script ignores
+    // `defer`, so it would run before the page's own elements exist (Kin Garden's `$('hero-art').append(...)` then stops the
+    // whole screen). Deferred scripts go to the end of <body>, in their original order, which is when a browser runs them.
+    // A module script (type="module" src=...) that imports nothing is inlined too; an inline module is deferred by itself.
+    for (const s of doc.querySelectorAll('script[type="module"][src]')) {
+      const p = at(s.getAttribute("src")); if (!p) continue; const code = text(p);
+      if (!/(^|[\n;{}])\s*import\b|\bimport\s*\(/.test(code)) { s.removeAttribute("src"); s.textContent = code.replace(/<\/script/gi, "<\\/script"); }
+    }
+    const deferred = [];
+    for (const s of doc.querySelectorAll("script[src]")) {
+      const p = at(s.getAttribute("src"));
+      if (p && s.type !== "module") {
+        const later = s.hasAttribute("defer") && !s.hasAttribute("async");
+        s.removeAttribute("src"); s.removeAttribute("defer"); s.textContent = text(p).replace(/<\/script/gi, "<\\/script");
+        if (later) deferred.push(s);
+      }
+    }
+    for (const s of deferred) (doc.body || doc.documentElement).append(s);
     for (const l of doc.querySelectorAll('link[rel~="stylesheet"][href]')) { const p = at(l.getAttribute("href")); if (p) { const st = doc.createElement("style"); st.textContent = cssFix(text(p)); l.replaceWith(st); } }
     for (const st of doc.querySelectorAll("style")) st.textContent = cssFix(st.textContent);
     for (const e of doc.querySelectorAll("img[src],source[src],audio[src],video[src]")) { const p = at(e.getAttribute("src")); if (p) e.setAttribute("src", dataUrl(files[p], typeOf(p))); }
@@ -176,9 +252,12 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
   // ---------- runs (a Web Worker per run), tables (relay links) ----------
   const ms = (t) => { const m = /^(\d+)\s*(s|m|h)?$/.exec(String(t || "").trim()); if (!m) return 5 * 60000; return Number(m[1]) * ({ s: 1000, m: 60000, h: 3600000 }[m[2] || "s"]); };
   async function relaySecrets(slug) {
-    const j = (await kvGet("relay:" + slug)) || { secrets: {} }; let changed = false;
+    let j = null; try { j = JSON.parse(await secGet("relay:" + slug) || "null"); } catch {}
+    let changed = false;
+    if (!j) { const old = await kvGet("relay:" + slug); if (old && old.secrets) { j = old; changed = true; await idbDel("relay:" + slug); } } // older versions kept these as a plain record
+    j = j || { secrets: {} };
     for (const id of apps.get(slug).inbound) if (!/^[0-9a-f]{64}$/.test(j.secrets[id] || "")) { j.secrets[id] = NL.crypto.randomBytes(32).toString("hex"); changed = true; }
-    if (changed) await kvSet("relay:" + slug, j);
+    if (changed) await secPut("relay:" + slug, JSON.stringify(j));
     return j.secrets;
   }
   async function envFor(slug) {
@@ -188,17 +267,20 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
   }
   class WebRunner {
     constructor(app) { this.app = app; this.chain = Promise.resolve(); this.bgQueued = false; this.wakeTimer = null; this.active = null; }
-    action(name, input, kin) { const t = { trigger: "action", action: String(name), input: input && typeof input === "object" ? input : {} }; if (kin) t.kin = kin; return this.enqueue(t); }
+    action(name, input, kin) { const bad = this.app.manifest.actions ? KC.checkAction(this.app.manifest, String(name), input && typeof input === "object" ? input : {}) : ""; if (bad) return Promise.resolve({ ok: false, summary: bad }); const t = { trigger: "action", action: String(name), input: input && typeof input === "object" ? input : {} }; if (kin) t.kin = kin; return this.enqueue(t); }
     background(trig) { if (this.bgQueued) return; this.bgQueued = true; this.enqueue(trig, () => { this.bgQueued = false; }); }
     enqueue(trig, before) { const p = this.chain.then(() => { if (before) before(); return this.exec(trig); }); this.chain = p.catch(() => {}); return p; }
     async exec(trig) {
       const { slug, manifest } = this.app;
       if (!(manifest.run && manifest.run.entry)) return { ok: false, summary: "This app has no run." };
       const parts = String(manifest.run.entry).trim().split(/\s+/);
-      if (parts[0] !== "node") return { ok: false, summary: `Kin Relay can run "node ..." entries only (this app says "${manifest.run.entry}").` };
-      const [files, dataFiles, tells, e] = await Promise.all([appFiles(this.app), filesAll(slug), kvGet("tells:" + slug), envFor(slug)]);
+      if (parts[0] !== "node") return { ok: false, summary: `Kin Relay can run "node ..." entries only, not "${parts[0]}" (this app says "${manifest.run.entry}"). A program that runs python3 needs Kindroid Apps.` };
+      const [files, dataFiles, tells, e, sharedFiles] = await Promise.all([appFiles(this.app), filesAll(slug), kvGet("tells:" + slug), envFor(slug), filesAll("_shared")]);
+      for (const [rel, buf] of Object.entries(sharedFiles)) dataFiles["shared/" + rel] = buf; // the person's shared folder, as shared/... (kept apart from every app's own files)
+      trig = KC.prepareTrigger(manifest, trig, Object.keys(dataFiles).filter((x) => x.startsWith("inbox/"))); // worded as Kindroid words it: wake, cron, the inbound file
+      let tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch {}
       const job = { t: "job", slug, entry: parts[1] || "main.js", appFiles: files, dataFiles, tells: tells == null ? null : tells, trigger: trig,
-        env: { KGR_KINS: JSON.stringify(e.kins), KGR_ADDRS: JSON.stringify(e.addrs), KGR_CURRENT_KIN: e.current || "", KGR_PLAYER: e.player || "", KGR_SLUG: slug, KGR_RELAY: e.relay || "" }, timeoutMs: Math.min(ms(manifest.run.timeout), 150000) };
+        env: { KIN_API: KC.AI_API, KIN_TOKEN: "kin-relay-local", TZ: tz, KGR_KINS: JSON.stringify(e.kins), KGR_ADDRS: JSON.stringify(e.addrs), KGR_CURRENT_KIN: e.current || "", KGR_PLAYER: e.player || "", KGR_SLUG: slug, KGR_RELAY: e.relay || "" }, timeoutMs: Math.min(ms(manifest.run.timeout), 150000) };
       return new Promise((resolve) => {
         let writes = Promise.resolve(), finished = false;
         const w = new Worker("worker.js"); this.active = w;
@@ -207,8 +289,8 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
         w.onerror = (ev) => end({ ok: false, summary: "The run couldn't start: " + (ev.message || "worker error") });
         w.onmessage = (ev) => {
           const m = ev.data;
-          if (m.t === "put") writes = writes.then(() => filesPut(slug, m.path, m.data));
-          else if (m.t === "rm") writes = writes.then(() => filesDel(slug, m.path));
+          if (m.t === "put") writes = writes.then(() => (m.path.startsWith("shared/") ? filesPut("_shared", m.path.slice(7), m.data) : filesPut(slug, m.path, m.data)));
+          else if (m.t === "rm") writes = writes.then(() => (m.path.startsWith("shared/") ? filesDel("_shared", m.path.slice(7)) : filesDel(slug, m.path)));
           else if (m.t === "tells") writes = writes.then(() => kvSet("tells:" + slug, m.text));
           else if (m.t === "ask") askKin(String(m.question || "").slice(0, 8000), String(m.kin || ""), String(m.slug || slug)).then((a) => { try { w.postMessage({ t: "askr", id: m.id, answer: a }); } catch {} });
           else if (m.t === "chat") chatOf(String(m.kin || ""), String(m.slug || slug), Number(m.days) || 1).then((a) => { try { w.postMessage({ t: "askr", id: m.id, answer: a }); } catch {} });
@@ -220,11 +302,20 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
         w.postMessage(job);
       });
     }
-    schedule(next) { clearTimeout(this.wakeTimer); this.wakeTimer = null; if (!next) return; const at = Date.parse(next); if (!Number.isFinite(at)) return; this.wakeTimer = setTimeout(() => this.background({ trigger: "schedule", wake: true }), Math.min(Math.max(1000, at - Date.now()), 24 * 3600000)); }
+    schedule(next) { clearTimeout(this.wakeTimer); this.wakeTimer = null; if (!next) return; const at = Date.parse(next); if (!Number.isFinite(at)) return; this.wakeTimer = setTimeout(() => this.background({ trigger: "wake" }), Math.min(Math.max(1000, at - Date.now()), 24 * 3600000)); }
     stop() { clearTimeout(this.wakeTimer); if (this.active) try { this.active.terminate(); } catch {} }
   }
   const runners = new Map();
   const runner = (slug) => { if (!runners.has(slug)) runners.set(slug, new WebRunner(apps.get(slug))); return runners.get(slug); };
+  // Scheduled runs: while Kin Relay is open on this device, a schedule that comes due starts its run (the PC version does the
+  // same), and opening an app that missed its schedule catches up once. Cron times are this device's own time zone.
+  const CRON = LIB.load("/lib/cron.js"); let lastCron = "";
+  const schedOf = (app) => (app.manifest.triggers || []).filter((t) => t && t.on === "schedule" && t.cron);
+  const markRan = (slug) => kvSet("ran:" + slug, Date.now());
+  setInterval(() => {
+    const d = new Date(), k = d.toISOString().slice(0, 16); if (k === lastCron) return; lastCron = k;
+    for (const app of apps.values()) if (app.manifest.run && app.manifest.run.entry && schedOf(app).some((t) => CRON.cronMatches(t.cron, d))) { runner(app.slug).background({ trigger: "schedule" }); markRan(app.slug); }
+  }, 15000);
   const links = new Map();
   async function refreshLinks() {
     for (const l of links.values()) l.stop();
@@ -256,7 +347,8 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
       version: VERSION, platform: "web", apps: appList, lan: [], ownRelay: false,
       settings: { name: cfg.name, kins: cfg.kins.map((k) => ({ id: k.id, cid: k.cid, name: k.name, ai_id: k.ai_id, share_code: k.share_code, notes: k.notes, avatar: k.avatar, hasDetails: Object.keys(k.details || {}).length > 0 })), currentKin: cfg.currentKin || (cfg.kins[0] || {}).id || "", relay: cfg.relay, ownRelayPort: 8787, askStyle: cfg.askStyle, welcomeDone: !!cfg.welcomeDone },
       games: Object.fromEntries([...apps.keys()].map((slug) => { const g = S.gameKins(cfg, slug); return [slug, { kins: g.kins.map((k) => k.id), current: g.current, chosen: g.chosen }]; })),
-      key: key ? { set: true, hint: "kn_…" + key.slice(-4), protection: "device" } : { set: false, protection: "none" },
+      key: key ? { set: true, hint: "kn_…" + key.slice(-4), protection: secMode() === "encrypted" ? "device" : secMode() === "memory" ? (legacyPlain ? "file" : "memory") : "file" } : { set: false, protection: "none" },
+      secretStorage: secretStorage(),
       desktop: false,
       relay: rl.length ? (rl.every((x) => x.state === "online") ? "online" : rl.some((x) => x.state === "error") ? "error" : "connecting") : (cfg.relay ? "idle" : "off"),
       relayWhy: (rl.find((x) => x.why) || {}).why || "",
@@ -351,21 +443,22 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
         let relayChanged = false;
         if (typeof b.relay === "string") {
           const r = b.relay.trim();
-          if (r) { try { const x = new URL(r); if (!/^https?:$/.test(x.protocol)) throw 0; } catch { return { ok: false, error: "A relay address starts with https:// (or http:// on a home network)." }; } }
+          if (r) { try { const x = new URL(r); if (!/^https?:$/.test(x.protocol)) throw 0; } catch { return { ok: false, error: "A relay address starts with https:// (or http:// on a home network)." }; } const bad = A.relayProblem(r); if (bad) return { ok: false, error: bad }; }
           relayChanged = r !== cfg.relay; cfg.relay = r;
         }
+        if (typeof b.plaintextSecrets === "boolean") await setPlaintextOptIn(b.plaintextSecrets);
         if (b.welcomeDone === true) cfg.welcomeDone = true;
         await save(); if (relayChanged) await refreshLinks();
         return okState();
       }
       case "/api/key": {
-        if (b.clear) { setKey(""); return okState({ message: "Your key was removed from this device." }); }
+        if (b.clear) { await setKey(""); return okState({ message: "Your key was removed from this device." }); }
         const typed = String(b.apiKey || b.test || "").replace(/[\s\u200b-\u200d\ufeff]/g, "");
         if (b.test !== undefined && !typed && !getKey()) return { ok: false, message: "There's no key to test yet. Paste your key first." };
         const c = await KD.checkKey(typed || getKey());
         if (b.apiKey === undefined) return { ok: c.ok, message: c.message, state: await stateOut() };
         if (!c.ok && c.refused) return { ok: false, message: c.message + " It was not saved." };
-        setKey(typed);
+        await setKey(typed);
         return { ok: c.ok, saved: true, message: c.ok ? "Saved. " + c.message : "Saved, but it couldn't be checked: " + c.message, state: await stateOut() };
       }
       case "/api/character": {
@@ -411,7 +504,9 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
         if (!app) return { ok: false };
         const wakes = (app.manifest.actions || []).some((x) => x.name === "wake");
         if (wakes) Promise.resolve(runner(app.slug).action("wake", {}, S.gameKins(cfg, app.slug).current)).catch(() => {});
-        return { ok: true, started: wakes };
+        let caught = false;
+        if (!wakes && app.manifest.run && app.manifest.run.entry && schedOf(app).length && Date.now() - ((await kvGet("ran:" + app.slug)) || 0) >= 20 * 3600000) { await markRan(app.slug); runner(app.slug).background({ trigger: "schedule", catchUp: true }); caught = true; }
+        return { ok: true, started: wakes || caught };
       }
       case "/api/reload": await loadApps(); await refreshLinks(); return okState();
       case "/api/remove": {
@@ -439,6 +534,11 @@ var rf=window.fetch;window.fetch=function(u){var k=typeof u==="string"?key(u):nu
   const ready = (async () => {
     try { const r = await realFetch("games/index.json"); builtinIndex = r.ok ? (await r.json()).games : []; } catch { builtinIndex = []; }
     cfg = norm(await kvGet("settings"));
+    await secInit();
+    if (cfg.relay) { // older versions kept the relay's ?k= access code inside the address in the settings record: seal it now
+      if (A.accessCode(cfg.relay)) await save();
+      else { const c = await secGet("relayk"); if (c) cfg.relay = A.withAccessCode(cfg.relay, c); }
+    }
     await loadApps();
     refreshLinks();
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}

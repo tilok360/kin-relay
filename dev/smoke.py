@@ -22,7 +22,7 @@ if os.path.exists(MOCKLOG): os.remove(MOCKLOG)
 start(["node", os.path.join(HERE, "mock-kindroid.js")], {"MOCK_LOG": MOCKLOG, "MOCK_PORT": "47811"})
 if "KR_RELAY" not in os.environ: start(["node", RELAYJS], {"PORT": "47820", "HOST": "127.0.0.1"}, "/tmp/kgr-relay.log")
 for port, data in ((47900, "/tmp/kgrA"), (47901, "/tmp/kgrB")):
-    start(["node", os.path.join(ROOT, "server.js")], {"KGR_PORT": str(port), "KGR_DATA": data, "KGR_NO_OPEN": "1", "KGR_API_BASE": "http://127.0.0.1:47811/v1"}, data + ".log")
+    start(["node", os.path.join(ROOT, "server.js")], {"KGR_PORT": str(port), "KGR_DATA": data, "KGR_NO_OPEN": "1", "NODE_ENV": "test", "KGR_PLAINTEXT_SECRETS": "1", "KGR_API_BASE": "http://127.0.0.1:47811/v1"}, data + ".log")
 time.sleep(1.5)
 
 def setup(pg, port, name, kin, ai):

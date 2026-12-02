@@ -63,9 +63,9 @@ TABLE CHAT
    owner's PC. If a Kin can't answer (no key, wrong key, offline) the chat says so. OOC is people only. Your name at
    tables comes from Settings, or from the persona in your Kindroid export when you import it.
 
-APPS THAT COME WITH KIN RELAY (1.3.3)
+APPS THAT COME WITH KIN RELAY (1.3.4)
    Works fully: Kin Hold'em, Kin Casino, Cards Against Kin-manatee, Kin Games (Table & Arcade, Board & Cards),
-   Kin Battleship, Chess Clash, Kin Guesses Who, Kin Backup, Kin Workshop, Vignette Prompt Workshop and
+   Kin Battleship, Chess Clash, Milo the Mind Reader, Kin Backup, Kin Workshop, Vignette Prompt Workshop and
    Vignette Prompt Partner.
    Mostly: kin-roomsPlus (no Kin voice notes or selfies: Kindroid's API has none; "Read aloud" uses this device's
    voice), Sky Watch (its daily update runs while Kin Relay is open, and catches up when you open it), Kin Co-Host
@@ -95,8 +95,11 @@ IMPORT AND EXPORT KINS
      - Save key: tests it, then saves it. A key Kindroid refuses is not saved.
      - Remove key: forgets it.
    The key is saved only on this PC, in %APPDATA%\KinRelay. In the Windows app it's encrypted by Windows for your
-   account (DPAPI), so another account or a copied file can't read it. It is never put in a game, a file you share
-   or a message to another player. Never send your key to anyone.
+   account (DPAPI), so another account or a copied file can't read it. App sign-ins (Twitch, Joystick, Lovense...),
+   relay codes and table mailbox secrets are encrypted the same way (1.3.4; older plain files are encrypted
+   automatically). Where the system can't encrypt (the zip, Linux without a keyring) they are kept in memory only
+   and you paste them again next time, unless you tick "keep ... unencrypted" in Settings. It is never put in a game,
+   a file you share or a message to another player. Never send your key to anyone.
    Also in Settings: your name at tables, how your Kin is asked (below), and the relay for tables with friends.
 
 3. CHARACTERS: YOUR KINS

@@ -9,7 +9,7 @@ def start(cmd, env=None, log=None):
     e = dict(os.environ); e.update(env or {}); procs.append(subprocess.Popen(cmd, env=e, stdout=open(log or os.devnull, "w"), stderr=subprocess.STDOUT))
 shutil.rmtree("/tmp/kgrApps", ignore_errors=True)
 start(["node", os.path.join(HERE, "mock-kindroid.js")], {"MOCK_LOG": "/tmp/kgr-mock-apps.jsonl", "MOCK_PORT": "47811"})
-start(["node", os.path.join(ROOT, "server.js")], {"KGR_PORT": "47960", "KGR_DATA": "/tmp/kgrApps", "KGR_NO_OPEN": "1", "KGR_API_BASE": "http://127.0.0.1:47811/v1"}, "/tmp/kgrApps.log")
+start(["node", os.path.join(ROOT, "server.js")], {"KGR_PORT": "47960", "KGR_DATA": "/tmp/kgrApps", "KGR_NO_OPEN": "1", "NODE_ENV": "test", "KGR_PLAINTEXT_SECRETS": "1", "KGR_API_BASE": "http://127.0.0.1:47811/v1"}, "/tmp/kgrApps.log")
 time.sleep(1.5)
 res = {}
 def check(n, ok, d=""): res[n] = bool(ok); print(("PASS " if ok else "FAIL ") + n, d, flush=True)
